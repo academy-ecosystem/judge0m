@@ -54,7 +54,21 @@ class IsolateJob < ApplicationJob
   def initialize_workdir
     @box_id = submission.id%2147483647
     @cgroups = (!submission.enable_per_process_and_thread_time_limit || !submission.enable_per_process_and_thread_memory_limit) ? "--cg" : ""
-    @workdir = `isolate #{cgroups} -b #{box_id} --init`.chomp
+    @sandbox_initialized = false
+    init_output = `isolate #{cgroups} -b #{box_id} --init`
+    init_status = $?
+    raise "Sandbox #{box_id} initialization failed." unless init_status.success?
+
+    candidate = init_output.chomp
+    # Isolate returns the absolute path of the allocated box. Never pass an
+    # empty or malformed path to privileged filesystem operations.
+    unless candidate.match?(%r{\A/[a-zA-Z0-9_./-]+\z}) &&
+           File.expand_path(candidate) == candidate &&
+           File.basename(candidate) == box_id.to_s &&
+           File.directory?(File.join(candidate, "box"))
+      raise "Sandbox #{box_id} returned an invalid work directory."
+    end
+    @workdir = candidate
     @boxdir = workdir + "/box"
     @tmpdir = workdir + "/tmp"
     @source_file = boxdir + "/" + submission.language.source_file.to_s
@@ -64,6 +78,7 @@ class IsolateJob < ApplicationJob
     @metadata_file = workdir + "/" + METADATA_FILE_NAME
     @additional_files_archive_file = boxdir + "/" + ADDITIONAL_FILES_ARCHIVE_FILE_NAME
 
+    @sandbox_initialized = true
     [stdin_file, stdout_file, stderr_file, metadata_file].each do |f|
       initialize_file(f)
     end
@@ -292,13 +307,20 @@ class IsolateJob < ApplicationJob
   end
 
   def cleanup(raise_exception = true)
+    return unless @sandbox_initialized
+
     fix_permissions
     `sudo rm -rf #{boxdir}/* #{tmpdir}/*`
     [stdin_file, stdout_file, stderr_file, metadata_file].each do |f|
       `sudo rm -rf #{f}`
     end
     `isolate #{cgroups} -b #{box_id} --cleanup`
-    raise "Cleanup of sandbox #{box_id} failed." if raise_exception && Dir.exists?(workdir)
+    cleanup_status = $?
+    if cleanup_status.success? && !Dir.exist?(workdir)
+      @sandbox_initialized = false
+    elsif raise_exception
+      raise "Cleanup of sandbox #{box_id} failed."
+    end
   end
 
   def reset_metadata_file
