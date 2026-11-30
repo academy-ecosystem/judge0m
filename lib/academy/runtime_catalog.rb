@@ -45,9 +45,13 @@ module Academy
       run = "#{root}/java -Xms8m -Xmx64m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:MaxMetaspaceSize=48m -XX:ReservedCodeCacheSize=32m -Dfile.encoding=UTF-8 -Djava.awt.headless=true -cp . Main"
       unless profile.fetch("source_file") == "Main.java" && profile.fetch("compile_cmd") == compile &&
              profile.fetch("run_cmd") == run && profile.fetch("package") == "openjdk-#{version}-jdk-headless" &&
-             profile.fetch("min_memory_kib") == 131072 && profile.fetch("min_processes") == 32
+             profile.fetch("min_memory_kib") == 262144 && profile.fetch("min_processes") == 32
         raise ArgumentError, "invalid Java runtime profile #{profile.fetch('id')}"
       end
+    end
+
+    def resource_requirements(profile)
+      { memory_limit: profile.fetch("min_memory_kib", 0), max_processes_and_or_threads: profile.fetch("min_processes", 0) }
     end
 
     def enabled_ids(profiles, mode:, selection:)
