@@ -44,6 +44,84 @@
       "package": "openjdk-25-jdk-headless",
       "min_memory_kib": 262144,
       "min_processes": 32
+    },
+    {
+      "id": 1601,
+      "name": "C++17 (GCC 15) [Academy Core]",
+      "family": "cpp",
+      "version": "15",
+      "standard": "c++17",
+      "source_file": "main.cpp",
+      "compile_cmd": "/usr/bin/g++-15 -std=c++17 -O2 -Wall -Wextra -pedantic-errors -finput-charset=UTF-8 -fexec-charset=UTF-8 %s main.cpp -o main",
+      "run_cmd": "./main",
+      "package": "g++-15",
+      "min_memory_kib": 65536,
+      "min_processes": 8
+    },
+    {
+      "id": 1602,
+      "name": "C++20 (GCC 15) [Academy Core]",
+      "family": "cpp",
+      "version": "15",
+      "standard": "c++20",
+      "source_file": "main.cpp",
+      "compile_cmd": "/usr/bin/g++-15 -std=c++20 -O2 -Wall -Wextra -pedantic-errors -finput-charset=UTF-8 -fexec-charset=UTF-8 %s main.cpp -o main",
+      "run_cmd": "./main",
+      "package": "g++-15",
+      "min_memory_kib": 65536,
+      "min_processes": 8
+    },
+    {
+      "id": 1603,
+      "name": "C++23 (GCC 15) [Academy Core]",
+      "family": "cpp",
+      "version": "15",
+      "standard": "c++23",
+      "source_file": "main.cpp",
+      "compile_cmd": "/usr/bin/g++-15 -std=c++23 -O2 -Wall -Wextra -pedantic-errors -finput-charset=UTF-8 -fexec-charset=UTF-8 %s main.cpp -o main",
+      "run_cmd": "./main",
+      "package": "g++-15",
+      "min_memory_kib": 65536,
+      "min_processes": 8
+    },
+    {
+      "id": 1701,
+      "name": "C++17 (GCC 13) [Academy Core]",
+      "family": "cpp",
+      "version": "13",
+      "standard": "c++17",
+      "source_file": "main.cpp",
+      "compile_cmd": "/usr/bin/g++-13 -std=c++17 -O2 -Wall -Wextra -pedantic-errors -finput-charset=UTF-8 -fexec-charset=UTF-8 %s main.cpp -o main",
+      "run_cmd": "./main",
+      "package": "g++-13",
+      "min_memory_kib": 65536,
+      "min_processes": 8
+    },
+    {
+      "id": 1702,
+      "name": "C++20 (GCC 13) [Academy Core]",
+      "family": "cpp",
+      "version": "13",
+      "standard": "c++20",
+      "source_file": "main.cpp",
+      "compile_cmd": "/usr/bin/g++-13 -std=c++20 -O2 -Wall -Wextra -pedantic-errors -finput-charset=UTF-8 -fexec-charset=UTF-8 %s main.cpp -o main",
+      "run_cmd": "./main",
+      "package": "g++-13",
+      "min_memory_kib": 65536,
+      "min_processes": 8
+    },
+    {
+      "id": 1703,
+      "name": "C++23 (GCC 13) [Academy Core]",
+      "family": "cpp",
+      "version": "13",
+      "standard": "c++23",
+      "source_file": "main.cpp",
+      "compile_cmd": "/usr/bin/g++-13 -std=c++23 -O2 -Wall -Wextra -pedantic-errors -finput-charset=UTF-8 -fexec-charset=UTF-8 %s main.cpp -o main",
+      "run_cmd": "./main",
+      "package": "g++-13",
+      "min_memory_kib": 65536,
+      "min_processes": 8
     }
   ]
 }
