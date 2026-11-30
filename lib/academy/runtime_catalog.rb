@@ -17,15 +17,37 @@ module Academy
       ids = profiles.map { |profile| profile.fetch("id") }
       raise ArgumentError, "invalid or duplicate runtime IDs" unless ids.all? { |id| id.is_a?(Integer) && PROFILE_IDS.cover?(id) } && ids.uniq == ids
       profiles.each do |profile|
-        version = profile.fetch("version")
-        raise ArgumentError, "invalid Python version" unless profile.fetch("family") == "python" && version.match?(/\A3\.(13|14)\.\d+\z/)
-        minor = version.split(".").first(2).join(".")
-        expected = "/usr/local/judge0m/python/#{version}/bin/python#{minor} -E -s -B -u script.py"
-        unless profile.fetch("source_file") == "script.py" && profile.fetch("compile_cmd").nil? && profile.fetch("run_cmd") == expected && profile.fetch("source_sha256").match?(/\A[0-9a-f]{64}\z/)
-          raise ArgumentError, "invalid Python runtime profile #{profile.fetch('id')}"
+        case profile.fetch("family")
+        when "python" then validate_python!(profile)
+        when "java" then validate_java!(profile)
+        else raise ArgumentError, "unsupported runtime family"
         end
       end
       profiles
+    end
+
+    def validate_python!(profile)
+      version = profile.fetch("version")
+      raise ArgumentError, "invalid Python version" unless version.match?(/\A3\.(13|14)\.\d+\z/)
+      minor = version.split(".").first(2).join(".")
+      expected = "/usr/local/judge0m/python/#{version}/bin/python#{minor} -E -s -B -u script.py"
+      unless profile.fetch("source_file") == "script.py" && profile.fetch("compile_cmd").nil? && profile.fetch("run_cmd") == expected && profile.fetch("source_sha256").match?(/\A[0-9a-f]{64}\z/)
+        raise ArgumentError, "invalid Python runtime profile #{profile.fetch('id')}"
+      end
+    end
+
+    def validate_java!(profile)
+      version = profile.fetch("version")
+      ids = {"21" => 1501, "25" => 1502}
+      raise ArgumentError, "invalid Java version or ID" unless ids[version] == profile.fetch("id")
+      root = "/usr/lib/jvm/java-#{version}-openjdk-amd64/bin"
+      compile = "#{root}/javac -J-Xmx128m -J-XX:+UseSerialGC -J-XX:ActiveProcessorCount=1 -encoding UTF-8 -proc:none --release #{version} %s Main.java"
+      run = "#{root}/java -Xms8m -Xmx64m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:MaxMetaspaceSize=48m -XX:ReservedCodeCacheSize=32m -Dfile.encoding=UTF-8 -Djava.awt.headless=true -cp . Main"
+      unless profile.fetch("source_file") == "Main.java" && profile.fetch("compile_cmd") == compile &&
+             profile.fetch("run_cmd") == run && profile.fetch("package") == "openjdk-#{version}-jdk-headless" &&
+             profile.fetch("min_memory_kib") == 131072 && profile.fetch("min_processes") == 32
+        raise ArgumentError, "invalid Java runtime profile #{profile.fetch('id')}"
+      end
     end
 
     def enabled_ids(profiles, mode:, selection:)
