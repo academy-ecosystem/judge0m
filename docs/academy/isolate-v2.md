@@ -34,3 +34,7 @@ The Dockerfile is a compilation probe only, not a deployable Judge0M image. Ubun
 - No production usage until independent security and load gates pass.
 
 References: https://www.ucw.cz/isolate/isolate.1.html ; https://github.com/ioi/isolate/blob/master/NEWS .
+
+## Evidence recorded 2026-11-30
+
+The standalone Ruby slot tests ran locally on Ruby 3.3.8: 5 tests, 7 assertions, 0 failures, 0 errors, 0 skips. The two tested files were matched to GitHub blob IDs 3d82aec1f1e61f7c23043fffeeaf71dac0de6676 and 285fce83d97e43a953aa4c53bcafb0fb7e76db8d. Docker and external Git access were unavailable in that environment, so no Isolate build, worker integration or sandbox execution was tested.
