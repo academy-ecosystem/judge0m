@@ -42,7 +42,7 @@ jobs:
           ruby -c app/controllers/submissions_controller.rb
           ruby -c db/seeds.rb
           bash -n deploy/academy/run-api.sh
-          python3 -m py_compile tests/academy/smoke_api.py
+          python3 -m py_compile tests/academy/smoke_api.py tests/academy/cpp_runtime_smoke.py
           for script in tests/academy/toolchain_smoke.sh deploy/academy/{check-host,build-matrix}.sh; do
             bash -n "$script"
           done
@@ -68,6 +68,10 @@ jobs:
             docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci \
               python3 /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version "$jdk"
           done
+          gcc=13
+          if [ "$TARGET_UBUNTU" = 26.04 ]; then gcc=15; fi
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci \
+            python3 /opt/judge0m/cpp_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --gcc "$gcc"
   backend-candidate:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
