@@ -125,7 +125,7 @@ class IsolateJob < ApplicationJob
     -- /usr/bin/unzip -n -qq #{ADDITIONAL_FILES_ARCHIVE_FILE_NAME} \
     "
 
-    puts "[#{DateTime.now}] Extracting archive for submission #{submission.token} (#{submission.id}):"
+    puts "[#{DateTime.now}] Extracting archive for submission #{submission.id}:"
     puts command.gsub(/\s+/, " ")
     puts
 
@@ -186,7 +186,7 @@ class IsolateJob < ApplicationJob
     -- /bin/bash $(basename #{compile_script}) > #{compile_output_file} \
     "
 
-    puts "[#{DateTime.now}] Compiling submission #{submission.token} (#{submission.id}):"
+    puts "[#{DateTime.now}] Compiling submission #{submission.id}:"
     puts command.gsub(/\s+/, " ")
     puts
 
@@ -268,7 +268,7 @@ class IsolateJob < ApplicationJob
     < #{stdin_file} > #{stdout_file} 2> #{stderr_file} \
     "
 
-    puts "[#{DateTime.now}] Running submission #{submission.token} (#{submission.id}):"
+    puts "[#{DateTime.now}] Running submission #{submission.id}:"
     puts command.gsub(/\s+/, " ")
     puts
 
