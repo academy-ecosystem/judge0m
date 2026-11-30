@@ -12,8 +12,8 @@ class RuntimeCatalogTest < Minitest::Test
   end
 
   def test_versions_and_ids
-    assert_equal [1301, 1401], @profiles.map { |p| p.fetch("id") }
-    assert_equal %w[3.13.18 3.14.10], @profiles.map { |p| p.fetch("version") }
+    assert_equal [1301, 1401, 1501, 1502], @profiles.map { |p| p.fetch("id") }
+    assert_equal %w[3.13.18 3.14.10 21 25], @profiles.map { |p| p.fetch("version") }
   end
 
   def test_legacy_defaults_keep_new_profiles_archived
@@ -45,6 +45,31 @@ class RuntimeCatalogTest < Minitest::Test
       file.write(JSON.generate(schema_version: 1, profiles: @profiles))
       file.flush
       assert_raises(ArgumentError) { Catalog.load_profiles(path: file.path) }
+    end
+  end
+  def test_java_resources_and_selection
+    java = @profiles.select { |p| p.fetch("family") == "java" }
+    java.each do |profile|
+      assert_equal({memory_limit: 262144, max_processes_and_or_threads: 32}, Catalog.resource_requirements(profile))
+    end
+    assert_equal({memory_limit: 0, max_processes_and_or_threads: 0}, Catalog.resource_requirements(@profiles.first))
+    assert_equal [1501, 1502], Catalog.enabled_ids(@profiles, mode: "academy", selection: "1501,1502")
+  end
+
+  def test_java_command_and_resource_tampering_is_rejected
+    [
+      ["compile_cmd", "/bin/bash %s Main.java"],
+      ["run_cmd", "/bin/bash Main.java"],
+      ["min_memory_kib", 1],
+      ["min_processes", 1]
+    ].each do |key, value|
+      profiles = Catalog.load_profiles
+      profiles[2][key] = value
+      Tempfile.create("java-catalog") do |file|
+        file.write(JSON.generate(schema_version: 1, profiles: profiles))
+        file.flush
+        assert_raises(ArgumentError) { Catalog.load_profiles(path: file.path) }
+      end
     end
   end
 end
