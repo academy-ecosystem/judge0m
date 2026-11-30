@@ -1,4 +1,5 @@
 require_relative "../../lib/academy/sandbox_slots"
+require_relative "../../lib/academy/runtime_catalog"
 
 class IsolateJob < ApplicationJob
   retry_on RuntimeError, wait: 0.1.seconds, attempts: 100
@@ -22,6 +23,18 @@ class IsolateJob < ApplicationJob
 
     if submission.enable_per_process_and_thread_time_limit || submission.enable_per_process_and_thread_memory_limit
       raise "Per-process resource limits are not supported by the cgroups v2 worker."
+    end
+
+    if ENV.fetch("JUDGE0_RUNTIME_CATALOG", "legacy") == "academy"
+      profiles = Academy::RuntimeCatalog.load_profiles
+      enabled = Academy::RuntimeCatalog.enabled_ids(profiles, mode: "academy", selection: ENV["JUDGE0_ENABLED_LANGUAGE_IDS"])
+      profile = profiles.find { |entry| entry.fetch("id") == submission.language_id }
+      language = submission.language
+      unless enabled.include?(submission.language_id) && profile && language && !language.is_archived &&
+             language.run_cmd == profile.fetch("run_cmd") && language.compile_cmd == profile.fetch("compile_cmd") &&
+             language.source_file == profile.fetch("source_file")
+        raise "Submission runtime is not enabled or does not match the reviewed catalog."
+      end
     end
 
     @slot = Academy::SandboxSlots.acquire
