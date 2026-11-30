@@ -12,8 +12,8 @@ class RuntimeCatalogTest < Minitest::Test
   end
 
   def test_versions_and_ids
-    assert_equal [1301, 1401, 1501, 1502], @profiles.map { |p| p.fetch("id") }
-    assert_equal %w[3.13.18 3.14.10 21 25], @profiles.map { |p| p.fetch("version") }
+    assert_equal [1301, 1401, 1501, 1502, 1601, 1602, 1603, 1701, 1702, 1703], @profiles.map { |p| p.fetch("id") }
+    assert_equal %w[3.13.18 3.14.10 21 25 15 15 15 13 13 13], @profiles.map { |p| p.fetch("version") }
   end
 
   def test_legacy_defaults_keep_new_profiles_archived
@@ -66,6 +66,34 @@ class RuntimeCatalogTest < Minitest::Test
       profiles = Catalog.load_profiles
       profiles[2][key] = value
       Tempfile.create("java-catalog") do |file|
+        file.write(JSON.generate(schema_version: 1, profiles: profiles))
+        file.flush
+        assert_raises(ArgumentError) { Catalog.load_profiles(path: file.path) }
+      end
+    end
+  end
+  def test_cpp_profiles_and_resources
+    cpp = @profiles.select { |p| p.fetch("family") == "cpp" }
+    assert_equal 6, cpp.size
+    cpp.each do |profile|
+      assert_equal({memory_limit: 65536, max_processes_and_or_threads: 8}, Catalog.resource_requirements(profile))
+    end
+    assert_equal [1601, 1602, 1603], Catalog.enabled_ids(@profiles, mode: "academy", selection: "1601,1602,1603")
+  end
+
+  def test_cpp_catalog_tampering_is_rejected
+    [
+      ["compile_cmd", "/bin/bash %s main.cpp"],
+      ["run_cmd", "/bin/bash"],
+      ["standard", "c++26"],
+      ["version", "13"],
+      ["id", 1701],
+      ["min_memory_kib", 1],
+      ["min_processes", 1]
+    ].each do |key, value|
+      profiles = Catalog.load_profiles
+      profiles[4][key] = value
+      Tempfile.create("cpp-catalog") do |file|
         file.write(JSON.generate(schema_version: 1, profiles: profiles))
         file.flush
         assert_raises(ArgumentError) { Catalog.load_profiles(path: file.path) }
