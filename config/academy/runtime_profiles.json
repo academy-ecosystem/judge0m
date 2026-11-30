@@ -20,6 +20,30 @@
       "compile_cmd": null,
       "run_cmd": "/usr/local/judge0m/python/3.14.10/bin/python3.14 -E -s -B -u script.py",
       "source_sha256": "de414a57119abef52784d8993e341d53aed635fc2b05c2607d9f98a2c5b72032"
+    },
+    {
+      "id": 1501,
+      "name": "Java (OpenJDK 21) [Academy Core]",
+      "family": "java",
+      "version": "21",
+      "source_file": "Main.java",
+      "compile_cmd": "/usr/lib/jvm/java-21-openjdk-amd64/bin/javac -J-Xmx128m -J-XX:+UseSerialGC -J-XX:ActiveProcessorCount=1 -encoding UTF-8 -proc:none --release 21 %s Main.java",
+      "run_cmd": "/usr/lib/jvm/java-21-openjdk-amd64/bin/java -Xms8m -Xmx64m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:MaxMetaspaceSize=48m -XX:ReservedCodeCacheSize=32m -Dfile.encoding=UTF-8 -Djava.awt.headless=true -cp . Main",
+      "package": "openjdk-21-jdk-headless",
+      "min_memory_kib": 131072,
+      "min_processes": 32
+    },
+    {
+      "id": 1502,
+      "name": "Java (OpenJDK 25) [Academy Core]",
+      "family": "java",
+      "version": "25",
+      "source_file": "Main.java",
+      "compile_cmd": "/usr/lib/jvm/java-25-openjdk-amd64/bin/javac -J-Xmx128m -J-XX:+UseSerialGC -J-XX:ActiveProcessorCount=1 -encoding UTF-8 -proc:none --release 25 %s Main.java",
+      "run_cmd": "/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xms8m -Xmx64m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:MaxMetaspaceSize=48m -XX:ReservedCodeCacheSize=32m -Dfile.encoding=UTF-8 -Djava.awt.headless=true -cp . Main",
+      "package": "openjdk-25-jdk-headless",
+      "min_memory_kib": 131072,
+      "min_processes": 32
     }
   ]
 }
