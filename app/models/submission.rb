@@ -43,6 +43,8 @@
 #  execution_host                             :string
 #
 
+require_relative "../../lib/academy/runtime_catalog"
+
 class Submission < ApplicationRecord
   validates :source_code, presence: true, unless: -> { is_project }
   validates :source_code, absence: true, if: -> { is_project }
@@ -74,7 +76,7 @@ class Submission < ApplicationRecord
   validates :command_line_arguments, length: { maximum: 512 }
   validate :language_existence, :compiler_options_allowed,
            :command_line_arguments_allowed, :callbacks_allowed,
-           :additional_files_allowed, :network_allowed
+           :additional_files_allowed, :network_allowed, :academy_profile_resources
 
   before_create :generate_token
   before_validation :set_defaults
@@ -225,6 +227,21 @@ class Submission < ApplicationRecord
     end
   end
 
+  def academy_profile
+    return unless ENV.fetch("JUDGE0_RUNTIME_CATALOG", "legacy") == "academy"
+    Academy::RuntimeCatalog.load_profiles.find { |profile| profile.fetch("id") == language_id }
+  end
+
+  def academy_profile_resources
+    profile = academy_profile
+    return unless profile
+
+    Academy::RuntimeCatalog.resource_requirements(profile).each do |attribute, minimum|
+      value = public_send(attribute)
+      errors.add(attribute, "must be at least #{minimum} for this runtime") if value && value < minimum
+    end
+  end
+
   def generate_token
     begin
       self.token = SecureRandom.uuid
@@ -237,9 +254,11 @@ class Submission < ApplicationRecord
     self.cpu_time_limit ||= Config::CPU_TIME_LIMIT
     self.cpu_extra_time ||= Config::CPU_EXTRA_TIME
     self.wall_time_limit ||= Config::WALL_TIME_LIMIT
-    self.memory_limit ||= Config::MEMORY_LIMIT
+    profile = academy_profile
+    requirements = profile ? Academy::RuntimeCatalog.resource_requirements(profile) : {}
+    self.memory_limit ||= [Config::MEMORY_LIMIT, requirements.fetch(:memory_limit, 0)].max
     self.stack_limit ||= Config::STACK_LIMIT
-    self.max_processes_and_or_threads ||= Config::MAX_PROCESSES_AND_OR_THREADS
+    self.max_processes_and_or_threads ||= [Config::MAX_PROCESSES_AND_OR_THREADS, requirements.fetch(:max_processes_and_or_threads, 0)].max
     self.enable_per_process_and_thread_time_limit = NilValue.value_or_default(
       self.enable_per_process_and_thread_time_limit,
       Config::ENABLE_PER_PROCESS_AND_THREAD_TIME_LIMIT
