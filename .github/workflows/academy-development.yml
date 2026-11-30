@@ -1,0 +1,55 @@
+name: Judge0M development checks
+
+on:
+  push:
+    branches:
+      - dev/academy-modernization
+    paths:
+      - 'app/jobs/isolate_job.rb'
+      - 'lib/academy/**'
+      - 'tests/academy/**'
+      - 'deploy/academy/**'
+      - '.github/workflows/academy-development.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: judge0m-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          ruby --version
+          ruby -c app/jobs/isolate_job.rb
+          ruby tests/academy/sandbox_slots_test.rb
+          python3 -m py_compile tests/academy/smoke_api.py
+          for script in tests/academy/toolchain_smoke.sh deploy/academy/{check-host,build-matrix}.sh; do
+            bash -n "$script"
+          done
+  toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify trusted language fixtures
+        env:
+          TARGET_UBUNTU: ${{ matrix.ubuntu }}
+        run: |
+          docker build --platform linux/amd64 --file deploy/academy/Dockerfile.toolchain \
+            --build-arg "UBUNTU_VERSION=$TARGET_UBUNTU" --tag judge0m-toolchain:ci .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci
