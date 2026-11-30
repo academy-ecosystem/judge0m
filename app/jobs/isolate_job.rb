@@ -1,3 +1,5 @@
+require_relative "../../lib/academy/sandbox_slots"
+
 class IsolateJob < ApplicationJob
   retry_on RuntimeError, wait: 0.1.seconds, attempts: 100
 
@@ -18,6 +20,11 @@ class IsolateJob < ApplicationJob
     @submission = Submission.find(submission_id)
     submission.update(status: Status.process, started_at: DateTime.now, execution_host: ENV["HOSTNAME"])
 
+    if submission.enable_per_process_and_thread_time_limit || submission.enable_per_process_and_thread_memory_limit
+      raise "Per-process resource limits are not supported by the cgroups v2 worker."
+    end
+
+    @slot = Academy::SandboxSlots.acquire
     time = []
     memory = []
 
@@ -46,14 +53,19 @@ class IsolateJob < ApplicationJob
     submission.update(message: e.message, status: Status.boxerr, finished_at: DateTime.now)
     cleanup(raise_exception = false)
   ensure
-    call_callback
+    begin
+      @slot&.release
+    ensure
+      call_callback
+    end
   end
 
   private
 
   def initialize_workdir
-    @box_id = submission.id%2147483647
-    @cgroups = (!submission.enable_per_process_and_thread_time_limit || !submission.enable_per_process_and_thread_memory_limit) ? "--cg" : ""
+    @box_id = @slot.id
+    @cgroups = "--cg"
+    @slot.mark_dirty!
     @sandbox_initialized = false
     init_output = `isolate #{cgroups} -b #{box_id} --init`
     init_status = $?
@@ -107,8 +119,7 @@ class IsolateJob < ApplicationJob
     -w 4 \
     -k #{Config::MAX_STACK_LIMIT} \
     -p#{Config::MAX_MAX_PROCESSES_AND_OR_THREADS} \
-    #{submission.enable_per_process_and_thread_time_limit ? (cgroups.present? ? "--no-cg-timing" : "") : "--cg-timing"} \
-    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}#{Config::MAX_MEMORY_LIMIT} \
+    --cg-mem=#{Config::MAX_MEMORY_LIMIT} \
     -f #{Config::MAX_EXTRACT_SIZE} \
     --run \
     -- /usr/bin/unzip -n -qq #{ADDITIONAL_FILES_ARCHIVE_FILE_NAME} \
@@ -119,6 +130,7 @@ class IsolateJob < ApplicationJob
     puts
 
     `#{command}`
+    raise "Sandbox archive extraction failed." unless $?.success?
 
     File.delete(additional_files_archive_file)
   end
@@ -164,8 +176,7 @@ class IsolateJob < ApplicationJob
     -w #{Config::MAX_WALL_TIME_LIMIT} \
     -k #{Config::MAX_STACK_LIMIT} \
     -p#{Config::MAX_MAX_PROCESSES_AND_OR_THREADS} \
-    #{submission.enable_per_process_and_thread_time_limit ? (cgroups.present? ? "--no-cg-timing" : "") : "--cg-timing"} \
-    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}#{Config::MAX_MEMORY_LIMIT} \
+    --cg-mem=#{Config::MAX_MEMORY_LIMIT} \
     -f #{Config::MAX_MAX_FILE_SIZE} \
     -E HOME=/tmp \
     -E PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\" \
@@ -187,6 +198,7 @@ class IsolateJob < ApplicationJob
     submission.compile_output = compile_output
 
     metadata = get_metadata
+    validate_isolate_result!(process_status, metadata)
 
     reset_metadata_file
 
@@ -245,8 +257,7 @@ class IsolateJob < ApplicationJob
     -w #{submission.wall_time_limit} \
     -k #{submission.stack_limit} \
     -p#{submission.max_processes_and_or_threads} \
-    #{submission.enable_per_process_and_thread_time_limit ? (cgroups.present? ? "--no-cg-timing" : "") : "--cg-timing"} \
-    #{submission.enable_per_process_and_thread_memory_limit ? "-m " : "--cg-mem="}#{submission.memory_limit} \
+    --cg-mem=#{submission.memory_limit} \
     -f #{submission.max_file_size} \
     -E HOME=/tmp \
     -E PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\" \
@@ -262,6 +273,7 @@ class IsolateJob < ApplicationJob
     puts
 
     `#{command}`
+    @run_status = $?
 
     `sudo rm #{run_script}` unless submission.is_project
   end
@@ -270,6 +282,7 @@ class IsolateJob < ApplicationJob
     submission.finished_at = DateTime.now
 
     metadata = get_metadata
+    validate_isolate_result!(@run_status, metadata)
 
     program_stdout = File.read(stdout_file)
     program_stdout = nil if program_stdout.empty?
@@ -279,7 +292,7 @@ class IsolateJob < ApplicationJob
 
     submission.time = metadata[:time]
     submission.wall_time = metadata[:"time-wall"]
-    submission.memory = (cgroups.present? ? metadata[:"cg-mem"] : metadata[:"max-rss"])
+    submission.memory = metadata[:"cg-mem"]
     submission.stdout = program_stdout
     submission.stderr = program_stderr
     submission.exit_code = metadata[:exitcode].try(:to_i) || 0
@@ -309,15 +322,12 @@ class IsolateJob < ApplicationJob
   def cleanup(raise_exception = true)
     return unless @sandbox_initialized
 
-    fix_permissions
-    `sudo rm -rf #{boxdir}/* #{tmpdir}/*`
-    [stdin_file, stdout_file, stderr_file, metadata_file].each do |f|
-      `sudo rm -rf #{f}`
-    end
+    # Let Isolate own cleanup of the entire allocated sandbox.
     `isolate #{cgroups} -b #{box_id} --cleanup`
     cleanup_status = $?
     if cleanup_status.success? && !Dir.exist?(workdir)
       @sandbox_initialized = false
+      @slot.mark_clean!
     elsif raise_exception
       raise "Cleanup of sandbox #{box_id} failed."
     end
@@ -326,10 +336,6 @@ class IsolateJob < ApplicationJob
   def reset_metadata_file
     `sudo rm -rf #{metadata_file}`
     initialize_file(metadata_file)
-  end
-
-  def fix_permissions
-    `sudo chown -R $(whoami): #{boxdir}`
   end
 
   def call_callback
@@ -366,6 +372,14 @@ class IsolateJob < ApplicationJob
       { e.split(":").first.to_sym => e.split(":")[1..-1].join(":") }
     end.reduce({}, :merge)
     return metadata
+  end
+
+  def validate_isolate_result!(process_status, metadata)
+    unless process_status && [0, 1].include?(process_status.exitstatus) && metadata &&
+           metadata[:time] && metadata[:"time-wall"] && metadata[:"cg-mem"] &&
+           (process_status.success? ? metadata[:status].nil? : %w[RE SG TO].include?(metadata[:status]))
+      raise "Sandbox execution failed or returned incomplete resource metadata."
+    end
   end
 
   def determine_status(status, exit_signal)
