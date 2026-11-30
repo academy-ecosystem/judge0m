@@ -1,0 +1,16 @@
+# Experimental migration bundle. Generate and review Gemfile.academy.lock
+# before switching the production image; no changes to legacy lockfile.
+source "https://rubygems.org"
+ruby "~> 3.4.0"
+gem "rails", "~> 8.1.4", ">= 8.1.4.1"
+gem "pg", "~> 1.6"
+gem "active_model_serializers", "~> 0.10.16"
+gem "enumerations", "~> 3.0"
+gem "httparty", "~> 0.23"
+gem "puma", "~> 7.0"
+gem "rack-cors", "~> 3.0"
+gem "redis", "~> 5.4"
+gem "resque", "~> 3.2"
+gem "resque-scheduler", "~> 5.1"
+gem "will_paginate", "~> 4.0"
+gem "minitest", "~> 5.0", group: :test
