@@ -10,6 +10,9 @@ done
 export BUNDLE_GEMFILE="$PWD/Gemfile.academy"
 [[ -s "${BUNDLE_GEMFILE}.lock" ]] || { echo "Candidate lockfile is required." >&2; exit 1; }
 export BUNDLE_FROZEN=true RAILS_ENV=production
+export JUDGE0_RUNTIME_CATALOG=academy
+: "${JUDGE0_ENABLED_LANGUAGE_IDS:?Explicit approved runtime IDs required}"
+ruby -r ./lib/academy/runtime_catalog -e 'c = Academy::RuntimeCatalog; c.enabled_ids(c.load_profiles, mode: "academy", selection: ENV.fetch("JUDGE0_ENABLED_LANGUAGE_IDS"))'
 export AUTHN_HEADER="${AUTHN_HEADER:-X-Auth-Token}" AUTHZ_HEADER="${AUTHZ_HEADER:-X-Auth-User}"
 export JUDGE0_VERSION="${JUDGE0_VERSION:-1.13.1-academy.dev.4}"
 export PORT="${PORT:-2358}" RAILS_MAX_THREADS="${RAILS_MAX_THREADS:-4}" RAILS_SERVER_PROCESSES="${RAILS_SERVER_PROCESSES:-1}"
