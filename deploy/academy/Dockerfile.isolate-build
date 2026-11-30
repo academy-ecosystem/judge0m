@@ -1,0 +1,14 @@
+# Compile-only probe. No privileged execution or worker deployment.
+ARG UBUNTU_VERSION=26.04
+FROM ubuntu:${UBUNTU_VERSION} AS build
+ARG ISOLATE_REF
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates git build-essential pkg-config libcap-dev libseccomp-dev libsystemd-dev \
+    && rm -rf /var/lib/apt/lists/*
+RUN test -n "$ISOLATE_REF" && printf '%s\n' "$ISOLATE_REF" | grep -Eq '^[0-9a-f]{40}$'
+RUN git init /src/isolate && git -C /src/isolate remote add origin https://github.com/ioi/isolate.git \
+    && git -C /src/isolate fetch --depth=1 origin "$ISOLATE_REF" \
+    && git -C /src/isolate checkout --detach FETCH_HEAD \
+    && test "$(git -C /src/isolate rev-parse HEAD)" = "$ISOLATE_REF"
+WORKDIR /src/isolate
+RUN grep -Eq '^Version 2\.7 ' NEWS && make -j2 isolate isolate-cg-keeper
