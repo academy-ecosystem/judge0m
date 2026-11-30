@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "profiles": [
+    {
+      "id": 1301,
+      "name": "Python (3.13.18) [Academy Core]",
+      "family": "python",
+      "version": "3.13.18",
+      "source_file": "script.py",
+      "compile_cmd": null,
+      "run_cmd": "/usr/local/judge0m/python/3.13.18/bin/python3.13 -E -s -B -u script.py",
+      "source_sha256": "abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68"
+    },
+    {
+      "id": 1401,
+      "name": "Python (3.14.10) [Academy Core]",
+      "family": "python",
+      "version": "3.14.10",
+      "source_file": "script.py",
+      "compile_cmd": null,
+      "run_cmd": "/usr/local/judge0m/python/3.14.10/bin/python3.14 -E -s -B -u script.py",
+      "source_sha256": "de414a57119abef52784d8993e341d53aed635fc2b05c2607d9f98a2c5b72032"
+    }
+  ]
+}
