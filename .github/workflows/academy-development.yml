@@ -35,6 +35,9 @@ jobs:
           ruby -c app/jobs/isolate_job.rb
           ruby tests/academy/sandbox_slots_test.rb
           ruby tests/academy/api_auth_test.rb
+          ruby tests/academy/runtime_catalog_test.rb
+          python3 tests/academy/python_runtime_smoke.py --python "$(command -v python3)" --version "$(python3 -c 'import sys; print(sys.version.split()[0])')"
+          bash -n deploy/academy/build-python.sh
           ruby -c app/controllers/sessions_controller.rb
           ruby -c app/controllers/submissions_controller.rb
           ruby -c db/seeds.rb
@@ -124,3 +127,26 @@ jobs:
           if-no-files-found: error
       - run: bundle exec rails db:migrate db:seed
       - run: bundle exec rails runner tests/academy/backend_contract.rb
+  python-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+        python: ["3.13.18", "3.14.10"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile pinned Python and run trusted fixtures
+        env:
+          TARGET_UBUNTU: ${{ matrix.ubuntu }}
+          TARGET_PYTHON: ${{ matrix.python }}
+        run: |
+          docker build --platform linux/amd64 --file deploy/academy/Dockerfile.python \
+            --build-arg "UBUNTU_VERSION=$TARGET_UBUNTU" --build-arg "PYTHON_VERSION=$TARGET_PYTHON" \
+            --tag judge0m-python:ci .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            judge0m-python:ci python3 /tmp/python_runtime_smoke.py \
+            --python "/usr/local/judge0m/python/$TARGET_PYTHON/bin/python${TARGET_PYTHON%.*}" --version "$TARGET_PYTHON"
