@@ -193,7 +193,7 @@ class SubmissionsController < ApplicationController
 
   def check_wait
     @wait = params[:wait] == "true"
-    if @wait && !Config::ENABLE_WAIT_RESULT
+    if @wait
       render json: { error: "wait not allowed" }, status: :bad_request
     end
   end
