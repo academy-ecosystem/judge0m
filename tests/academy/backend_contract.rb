@@ -42,3 +42,23 @@ Language.transaction do
   raise ActiveRecord::Rollback
 end
 puts "PASS: repeated language seed preserves custom entries"
+
+# The legacy seed retains new IDs but keeps them archived. Academy mode
+# activates only selected reviewed profiles and preserves historical rows.
+raise "New profiles unexpectedly active" unless Language.unscoped.where(id: [1301, 1401], is_archived: true).count == 2
+previous_mode = ENV["JUDGE0_RUNTIME_CATALOG"]
+previous_ids = ENV["JUDGE0_ENABLED_LANGUAGE_IDS"]
+begin
+  Language.transaction do
+    ENV["JUDGE0_RUNTIME_CATALOG"] = "academy"
+    ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = "1401"
+    load Rails.root.join("db/seeds.rb")
+    raise "Unexpected Academy active IDs" unless Language.pluck(:id) == [1401]
+    raise "Historical Python missing" unless Language.unscoped.exists?(71)
+    raise ActiveRecord::Rollback
+  end
+ensure
+  ENV["JUDGE0_RUNTIME_CATALOG"] = previous_mode
+  ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = previous_ids
+end
+puts "PASS: explicit Python activation and historical ID preservation"
