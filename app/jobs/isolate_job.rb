@@ -35,6 +35,10 @@ class IsolateJob < ApplicationJob
              language.source_file == profile.fetch("source_file")
         raise "Submission runtime is not enabled or does not match the reviewed catalog."
       end
+      if submission.compiler_options.present? || submission.command_line_arguments.present? ||
+         submission.additional_files.present? || submission.callback_url.present? || submission.enable_network
+        raise "Optional execution capabilities are disabled in Academy mode."
+      end
       Academy::RuntimeCatalog.resource_requirements(profile).each do |attribute, minimum|
         value = submission.public_send(attribute)
         raise "Submission resources below runtime minimum." unless value && value >= minimum
@@ -356,7 +360,8 @@ class IsolateJob < ApplicationJob
   end
 
   def call_callback
-    return unless submission.callback_url.present?
+    return if ENV.fetch("JUDGE0_RUNTIME_CATALOG", "legacy") == "academy"
+    return unless submission && submission.callback_url.present?
 
     serialized_submission = ActiveModelSerializers::SerializableResource.new(
       submission,
