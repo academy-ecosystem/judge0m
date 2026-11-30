@@ -62,3 +62,26 @@ ensure
   ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = previous_ids
 end
 puts "PASS: explicit Python activation and historical ID preservation"
+
+# Exercise Java defaults and explicit lower-bound rejection without enqueueing.
+begin
+  Language.transaction do
+    ENV["JUDGE0_RUNTIME_CATALOG"] = "academy"
+    ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = "1501,1502"
+    load Rails.root.join("db/seeds.rb")
+    raise "Unexpected Java registry" unless Language.pluck(:id).sort == [1501, 1502]
+    java = Submission.new(language_id: 1501, source_code: "class Main {}")
+    java.valid?
+    raise "Java memory default too low" unless java.memory_limit >= 262144
+    raise "Java process default too low" unless java.max_processes_and_or_threads >= 32
+    too_small = Submission.new(language_id: 1502, source_code: "class Main {}", memory_limit: 65536, max_processes_and_or_threads: 4)
+    too_small.valid?
+    raise "Low Java memory accepted" if too_small.errors[:memory_limit].empty?
+    raise "Low Java process limit accepted" if too_small.errors[:max_processes_and_or_threads].empty?
+    raise ActiveRecord::Rollback
+  end
+ensure
+  ENV["JUDGE0_RUNTIME_CATALOG"] = previous_mode
+  ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = previous_ids
+end
+puts "PASS: Java profile defaults and explicit resource limits"
