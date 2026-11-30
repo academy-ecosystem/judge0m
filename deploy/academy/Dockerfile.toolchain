@@ -19,7 +19,11 @@ RUN set -eux; \
     ln -s "/usr/bin/$compiler" /opt/judge0m/bin/g++; \
     dpkg-query -W -f='${Package}\t${Version}\n' | sort > /opt/judge0m/evidence/packages.tsv
 COPY tests/academy/toolchain_smoke.sh /opt/judge0m/toolchain_smoke.sh
+COPY config/academy/runtime_profiles.json /opt/judge0m/runtime_profiles.json
+COPY tests/academy/java_runtime_smoke.py /opt/judge0m/java_runtime_smoke.py
 RUN useradd --system --create-home --uid 10001 toolcheck
 USER toolcheck
-RUN bash /opt/judge0m/toolchain_smoke.sh "$UBUNTU_VERSION"
+RUN bash /opt/judge0m/toolchain_smoke.sh "$UBUNTU_VERSION" && \
+    python3 /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version 21 && \
+    python3 /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version 25
 CMD ["/bin/bash", "/opt/judge0m/toolchain_smoke.sh"]
