@@ -35,6 +35,10 @@ class IsolateJob < ApplicationJob
              language.source_file == profile.fetch("source_file")
         raise "Submission runtime is not enabled or does not match the reviewed catalog."
       end
+      Academy::RuntimeCatalog.resource_requirements(profile).each do |attribute, minimum|
+        value = submission.public_send(attribute)
+        raise "Submission resources below runtime minimum." unless value && value >= minimum
+      end
     end
 
     @slot = Academy::SandboxSlots.acquire
