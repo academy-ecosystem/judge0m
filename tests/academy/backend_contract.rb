@@ -85,3 +85,30 @@ ensure
   ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = previous_ids
 end
 puts "PASS: Java profile defaults and explicit resource limits"
+
+# The same resource and activation policy applies to C++ profiles.
+begin
+  Language.transaction do
+    ENV["JUDGE0_RUNTIME_CATALOG"] = "academy"
+    ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = "1301,1401,1501,1502,1601,1602,1603"
+    load Rails.root.join("db/seeds.rb")
+    raise "Unexpected mixed language registry" unless Language.pluck(:id).sort == [1301,1401,1501,1502,1601,1602,1603]
+    raise "Historical C++ ID missing" unless Language.unscoped.exists?(54)
+    cpp = Submission.new(language_id: 1603, source_code: "int main(){}")
+    cpp.valid?
+    raise "C++ memory default too low" unless cpp.memory_limit >= 65536
+    raise "C++ process default too low" unless cpp.max_processes_and_or_threads >= 8
+    low = Submission.new(language_id: 1603, source_code: "int main(){}", memory_limit: 2048, max_processes_and_or_threads: 1)
+    low.valid?
+    raise "Low C++ memory accepted" if low.errors[:memory_limit].empty?
+    raise "Low C++ process limit accepted" if low.errors[:max_processes_and_or_threads].empty?
+    inactive = Submission.new(language_id: 1703, source_code: "int main(){}")
+    inactive.valid?
+    raise "Inactive compiler profile accepted" if inactive.errors[:language_id].empty?
+    raise ActiveRecord::Rollback
+  end
+ensure
+  ENV["JUDGE0_RUNTIME_CATALOG"] = previous_mode
+  ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = previous_ids
+end
+puts "PASS: mixed registry, C++ resource policy and inactive compiler rejection"
