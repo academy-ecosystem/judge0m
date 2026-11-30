@@ -22,4 +22,5 @@ export ENABLE_PER_PROCESS_AND_THREAD_TIME_LIMIT=false ALLOW_ENABLE_PER_PROCESS_A
 export ENABLE_PER_PROCESS_AND_THREAD_MEMORY_LIMIT=false ALLOW_ENABLE_PER_PROCESS_AND_THREAD_MEMORY_LIMIT=false
 export RAILS_LOG_TO_STDOUT=true
 bundle check
+bundle exec rails runner deploy/academy/verify-runtime-registry.rb
 exec bundle exec rails server -b 127.0.0.1 -p "$PORT"
