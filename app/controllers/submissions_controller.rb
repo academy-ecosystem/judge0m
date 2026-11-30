@@ -103,18 +103,8 @@ class SubmissionsController < ApplicationController
     submission = Submission.new(submission_params(params))
 
     if submission.save
-      if @wait
-        begin
-          IsolateRunner.perform_now(submission)
-          submission.reload
-          render json: submission, status: :created, base64_encoded: @base64_encoded, fields: @requested_fields
-        rescue Encoding::UndefinedConversionError => e
-          render_conversion_error(:created, submission.token)
-        end
-      else
-        IsolateRunner.perform_later(submission)
-        render json: submission, status: :created, fields: [:token]
-      end
+      IsolateRunner.perform_later(submission)
+      render json: submission, status: :created, fields: [:token]
     else
       render json: submission.errors, status: :unprocessable_entity
     end
