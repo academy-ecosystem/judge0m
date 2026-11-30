@@ -30,7 +30,7 @@
       "compile_cmd": "/usr/lib/jvm/java-21-openjdk-amd64/bin/javac -J-Xmx128m -J-XX:+UseSerialGC -J-XX:ActiveProcessorCount=1 -encoding UTF-8 -proc:none --release 21 %s Main.java",
       "run_cmd": "/usr/lib/jvm/java-21-openjdk-amd64/bin/java -Xms8m -Xmx64m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:MaxMetaspaceSize=48m -XX:ReservedCodeCacheSize=32m -Dfile.encoding=UTF-8 -Djava.awt.headless=true -cp . Main",
       "package": "openjdk-21-jdk-headless",
-      "min_memory_kib": 131072,
+      "min_memory_kib": 262144,
       "min_processes": 32
     },
     {
@@ -42,7 +42,7 @@
       "compile_cmd": "/usr/lib/jvm/java-25-openjdk-amd64/bin/javac -J-Xmx128m -J-XX:+UseSerialGC -J-XX:ActiveProcessorCount=1 -encoding UTF-8 -proc:none --release 25 %s Main.java",
       "run_cmd": "/usr/lib/jvm/java-25-openjdk-amd64/bin/java -Xms8m -Xmx64m -XX:+UseSerialGC -XX:ActiveProcessorCount=1 -XX:MaxMetaspaceSize=48m -XX:ReservedCodeCacheSize=32m -Dfile.encoding=UTF-8 -Djava.awt.headless=true -cp . Main",
       "package": "openjdk-25-jdk-headless",
-      "min_memory_kib": 131072,
+      "min_memory_kib": 262144,
       "min_processes": 32
     }
   ]
