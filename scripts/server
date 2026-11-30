@@ -4,7 +4,9 @@
 # Usage: ./scripts/server
 #
 source ./scripts/load-config
-export | sudo tee /api/environment
+# Legacy cron reads this file. Keep it root-only and never print secrets.
+sudo install -m 0600 /dev/null /api/environment || exit 1
+export | sudo tee /api/environment >/dev/null || exit 1
 
 for i in $(seq 1 $RESTART_MAX_TRIES); do
     [[ -f tmp/pids/server.pid ]] && rm -f tmp/pids/server.pid
