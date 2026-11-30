@@ -64,6 +64,10 @@ jobs:
           docker build --platform linux/amd64 --file deploy/academy/Dockerfile.toolchain \
             --build-arg "UBUNTU_VERSION=$TARGET_UBUNTU" --tag judge0m-toolchain:ci .
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci
+          for jdk in 21 25; do
+            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci \
+              python3 /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version "$jdk"
+          done
   backend-candidate:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
