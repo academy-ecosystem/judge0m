@@ -20,6 +20,7 @@ module Academy
         case profile.fetch("family")
         when "python" then validate_python!(profile)
         when "java" then validate_java!(profile)
+        when "cpp" then validate_cpp!(profile)
         else raise ArgumentError, "unsupported runtime family"
         end
       end
@@ -47,6 +48,21 @@ module Academy
              profile.fetch("run_cmd") == run && profile.fetch("package") == "openjdk-#{version}-jdk-headless" &&
              profile.fetch("min_memory_kib") == 262144 && profile.fetch("min_processes") == 32
         raise ArgumentError, "invalid Java runtime profile #{profile.fetch('id')}"
+      end
+    end
+
+    def validate_cpp!(profile)
+      version = profile.fetch("version")
+      standard = profile.fetch("standard")
+      base = {"15" => 1600, "13" => 1700}[version]
+      offset = {"c++17" => 1, "c++20" => 2, "c++23" => 3}[standard]
+      raise ArgumentError, "invalid C++ compiler, standard or ID" unless base && offset && profile.fetch("id") == base + offset
+
+      compile = "/usr/bin/g++-#{version} -std=#{standard} -O2 -Wall -Wextra -pedantic-errors -finput-charset=UTF-8 -fexec-charset=UTF-8 %s main.cpp -o main"
+      unless profile.fetch("source_file") == "main.cpp" && profile.fetch("compile_cmd") == compile &&
+             profile.fetch("run_cmd") == "./main" && profile.fetch("package") == "g++-#{version}" &&
+             profile.fetch("min_memory_kib") == 65536 && profile.fetch("min_processes") == 8
+        raise ArgumentError, "invalid C++ runtime profile #{profile.fetch('id')}"
       end
     end
 
