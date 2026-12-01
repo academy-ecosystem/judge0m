@@ -8,16 +8,19 @@ abort "Host QA only" unless ENV["POSTGRES_DB"] == "rinzler_qa" &&
   ENV["JUDGE0_RUNTIME_CATALOG"] == "academy"
 
 module HostLiveBridge
-  SOURCE = "print(sum(map(int, input().split())))"
-  FIXTURES = {"positive" => ["10 20\n", "30\n"], "negative" => ["-2 5\n", "3\n"]}.freeze
+  PROFILES = JSON.parse(File.read(Rails.root.join("config/academy/host_qa_fixtures.json"))).to_h { |p| [p.fetch("id"), p] }.freeze
+  IDS = ENV["RINZLER_HOST_QA_JAVA"] == "1" ? [1401,1501,1502] : [1401]
   QUEUE = Academy::SubmissionQueue
   module_function
 
   def fixture(row)
-    return unless row.language_id == 1401 && !row.enable_network && !row.is_project &&
+    return unless IDS.include?(row.language_id) && !row.enable_network && !row.is_project &&
       row.compiler_options.blank? && row.command_line_arguments.blank? &&
       row.additional_files.blank? && row.callback_url.blank?
-    FIXTURES.find { |_, pair| row.source_code == SOURCE && row.stdin == pair[0] && row.expected_output == pair[1] }
+    profile = PROFILES.fetch(row.language_id)
+    return unless row.source_code == profile.fetch("source")
+    index = profile.fetch("cases").find_index { |pair| row.stdin == pair.fetch("input") && row.expected_output == pair.fetch("output") }
+    index.nil? ? nil : [index.zero? ? "positive" : "negative", profile.fetch("cases").fetch(index)]
   end
 
   def call(action, payload)
@@ -36,7 +39,7 @@ module HostLiveBridge
         fail_job(id)
         raise "unapproved submission"
       end
-      {id: id, fixture: pair[0]}
+      {id: id, fixture: pair[0], language_id: row.language_id}
     when "finish"
       id = Integer(payload.fetch("id"))
       row = Submission.unscoped.find(id)
@@ -47,8 +50,8 @@ module HostLiveBridge
       elapsed = Float(payload.fetch("time"))
       wall = Float(payload.fetch("wall_time"))
       memory = Integer(payload.fetch("memory"))
-      raise "invalid metrics" unless elapsed.finite? && wall.finite? && elapsed.between?(0,5) && wall.between?(0,6) && memory.between?(0,131072)
-      raise "unexpected stdout" unless stdout == pair[1][1]
+      raise "invalid metrics" unless elapsed.finite? && wall.finite? && elapsed.between?(0,20) && wall.between?(0,32) && memory.between?(0,row.language_id == 1401 ? 131072 : 393216)
+      raise "unexpected stdout" unless stdout == pair[1].fetch("output")
       row.stdout = stdout
       row.stderr = ""
       row.assign_attributes(status_id: 3, exit_code: 0, time: elapsed, wall_time: wall, memory: memory, finished_at: Time.current)
