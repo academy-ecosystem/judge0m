@@ -113,7 +113,7 @@ class SubmissionsController < ApplicationController
   def create
     if host_qa_enabled?
       submission = host_qa_submission
-      return render json: { error: "Only reviewed Python QA fixtures are allowed" }, status: :unprocessable_entity unless submission
+      return render json: { error: "Only reviewed QA fixtures are allowed" }, status: :unprocessable_entity unless submission
     else
       submission = Submission.new(submission_params(params))
     end
@@ -170,7 +170,7 @@ class SubmissionsController < ApplicationController
 
   def host_qa_submission
     return unless @base64_encoded
-    ids = ENV["RINZLER_HOST_QA_JAVA"] == "1" ? [1401,1501,1502] : [1401]
+    ids = ENV["RINZLER_HOST_QA_JAVA"] == "1" ? (ENV["RINZLER_HOST_QA_CPP"] == "1" ? [1401,1501,1502,1601,1602,1603,1701,1702,1703] : [1401,1501,1502]) : [1401]
     id = ids.find { |value| value.to_s == params[:language_id].to_s }
     return unless id && params[:source_code].is_a?(String) && params[:stdin].is_a?(String)
     return if params[:source_code].bytesize > 1024 || params[:stdin].bytesize > 64
@@ -179,11 +179,11 @@ class SubmissionsController < ApplicationController
     input = Base64.strict_decode64(params[:stdin])
     pair = profile.fetch("cases").find { |p| p.fetch("input") == input }
     return unless pair
-    java = id != 1401
+    compiled = id != 1401
     Submission.new(language_id: id, source_code: profile.fetch("source"), stdin: input, expected_output: pair.fetch("output"),
-      number_of_runs: 1, cpu_time_limit: java ? 8 : 2, wall_time_limit: java ? 15 : 5,
-      memory_limit: java ? 393216 : 131072, stack_limit: 8192,
-      max_processes_and_or_threads: java ? 48 : 1, max_file_size: java ? 2048 : 128, enable_network: false)
+      number_of_runs: 1, cpu_time_limit: compiled ? 8 : 2, wall_time_limit: compiled ? 15 : 5,
+      memory_limit: compiled ? 393216 : 131072, stack_limit: 8192,
+      max_processes_and_or_threads: compiled ? 48 : 1, max_file_size: compiled ? 2048 : 128, enable_network: false)
   rescue ArgumentError
     nil
   end
