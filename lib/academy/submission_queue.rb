@@ -29,7 +29,7 @@ module Academy
       model.transaction do
         row = model.unscoped.where(id: id, status_id: PENDING).lock("FOR UPDATE SKIP LOCKED").first
         if row
-          row.update!(status_id: RUNNING, started_at: Time.current, execution_host: ENV["HOSTNAME"])
+          raise "worker claim failed" unless row.update_columns(status_id: RUNNING, started_at: Time.current, execution_host: ENV["HOSTNAME"], updated_at: Time.current)
         end
         row
       end
