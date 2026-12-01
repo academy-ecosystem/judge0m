@@ -2,6 +2,7 @@
 # Native API entrypoint candidate. Database setup is a separate operator action.
 set -euo pipefail
 umask 077
+[[ "${RINZLER_VM_TEST_ONLY:-}" == 1 ]] || { echo "VM acceptance gate closed" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 [[ "$(id -u)" != 0 ]] || { echo "Run the API as a dedicated unprivileged user." >&2; exit 1; }
 for key in AUTHN_TOKEN SECRET_KEY_BASE POSTGRES_PASSWORD REDIS_PASSWORD POSTGRES_HOST REDIS_HOST; do
