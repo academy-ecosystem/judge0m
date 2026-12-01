@@ -112,3 +112,38 @@ ensure
   ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = previous_ids
 end
 puts "PASS: mixed registry, C++ resource policy and inactive compiler rejection"
+
+# Real PostgreSQL queue contract (no sandbox execution).
+require_relative "../../lib/academy/submission_queue"
+queue = Academy::SubmissionQueue
+raise "Expected clean test queue" unless Submission.unscoped.where(status_id: [1, 2]).count.zero?
+begin
+  Language.transaction do
+    ENV["JUDGE0_RUNTIME_CATALOG"] = "academy"
+    ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = "1401"
+    load Rails.root.join("db/seeds.rb")
+    a = Submission.new(language_id: 1401, source_code: "print(1)")
+    b = Submission.new(language_id: 1401, source_code: "print(2)")
+    raise "Admission failed" unless queue.admit([a,b], limit: 2) == [true,true]
+    raise "Missing queue timestamp" unless a.reload.queued_at
+    raise "FIFO order violated" unless queue.next_id == a.id
+    begin
+      queue.admit([Submission.new(language_id: 1401, source_code: "print(3)")], limit: 2)
+      raise "Queue admitted beyond capacity"
+    rescue Academy::SubmissionQueue::Full
+      # Expected rejection.
+    end
+    claimed = queue.claim(a.id)
+    raise "Claim did not transition" unless claimed && claimed.status_id == 2 && claimed.started_at
+    raise "Duplicate claim succeeded" if queue.claim(a.id)
+    raise "Next pending row incorrect" unless queue.next_id == b.id
+    claimed.update_columns(status_id: 3, finished_at: Time.current)
+    c = Submission.new(language_id: 1401, source_code: "print(3)")
+    raise "Capacity not released" unless queue.admit([c], limit: 2) == [true]
+    raise ActiveRecord::Rollback
+  end
+ensure
+  ENV["JUDGE0_RUNTIME_CATALOG"] = previous_mode
+  ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = previous_ids
+end
+puts "PASS: PostgreSQL queue admission, FIFO, claim, duplicate prevention and capacity release"
