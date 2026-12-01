@@ -193,7 +193,9 @@ test -x /usr/bin/ld
 for compiler in /usr/bin/g++-13 "$PREFIX/bin/g++"; do
   for tool in as ld; do
     resolved=$(env -i PATH=/usr/bin:/bin "$compiler" -B/usr/bin/ -print-prog-name="$tool")
-    test "$resolved" = "/usr/bin/$tool"
+    case "$resolved" in /usr/bin/*) ;; *) echo "Unexpected tool path: $resolved"; exit 1 ;; esac
+    test -x "$resolved"
+    test "$(readlink -f "$resolved")" = "$(readlink -f "/usr/bin/$tool")"
     echo "$compiler: $tool => $resolved"
   done
 done
