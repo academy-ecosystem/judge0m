@@ -1,3 +1,5 @@
+require_relative "../../lib/academy/submission_queue"
+
 class SubmissionsController < ApplicationController
   before_action :authorize_request, only: [:index, :destroy]
   before_action :check_maintenance, only: [:create, :destroy]
@@ -99,11 +101,16 @@ class SubmissionsController < ApplicationController
     }, status: :bad_request
   end
 
+  rescue_from Academy::SubmissionQueue::Full do
+    render json: { error: "queue is full" }, status: :service_unavailable
+  end
+
   def create
     submission = Submission.new(submission_params(params))
 
-    if submission.save
-      IsolateRunner.perform_later(submission)
+    saved = academy_queue? ? Academy::SubmissionQueue.admit([submission], limit: Config::MAX_QUEUE_SIZE).first : submission.save
+    if saved
+      IsolateRunner.perform_later(submission) unless academy_queue?
       render json: submission, status: :created, fields: [:token]
     else
       render json: submission.errors, status: :unprocessable_entity
@@ -131,9 +138,10 @@ class SubmissionsController < ApplicationController
     response = []
     has_valid_submission = false
 
-    submissions.each do |submission|
-      if submission.save
-        IsolateRunner.perform_later(submission)
+    saved = Academy::SubmissionQueue.admit(submissions, limit: Config::MAX_QUEUE_SIZE) if academy_queue?
+    submissions.each_with_index do |submission, index|
+      if academy_queue? ? saved[index] : submission.save
+        IsolateRunner.perform_later(submission) unless academy_queue?
         response << { token: submission.token }
         has_valid_submission = true
       else
@@ -194,7 +202,12 @@ class SubmissionsController < ApplicationController
     end
   end
 
+  def academy_queue?
+    ENV.fetch("JUDGE0_RUNTIME_CATALOG", "legacy") == "academy"
+  end
+
   def check_queue_size
+    return if academy_queue?
     number_of_submissions = params[:submissions].try(:size).presence || 1
     if Resque.size(ENV["JUDGE0_VERSION"]) + number_of_submissions > Config::MAX_QUEUE_SIZE
       render json: { error: "queue is full" }, status: :service_unavailable
