@@ -71,12 +71,12 @@ jobs:
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci
           for jdk in 21 25; do
             docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci \
-              python3 /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version "$jdk"
+              /opt/judge0m/bin/python /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version "$jdk"
           done
           gcc=13
           if [ "$TARGET_UBUNTU" = 26.04 ]; then gcc=15; fi
           docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci \
-            python3 /opt/judge0m/cpp_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --gcc "$gcc"
+            /opt/judge0m/bin/python /opt/judge0m/cpp_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --gcc "$gcc"
   backend-candidate:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
