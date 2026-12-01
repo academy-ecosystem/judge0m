@@ -92,7 +92,13 @@ def execute_java(language, fixture, metadata):
         config = "/etc/java-"+version+"-openjdk"
         if Path(config).is_dir():
             options += ["-d", config]
-        out = command(args + options + ["-M", str(meta), "--run", "--"] + argv, input=stdin)
+        try:
+            out = command(args + options + ["-M", str(meta), "--run", "--"] + argv, input=stdin)
+        except subprocess.CalledProcessError as error:
+            print(f"Java {version} {name} failed: {error.stderr[-2000:]}", flush=True)
+            if meta.is_file():
+                print(meta.read_text()[:4096], flush=True)
+            raise
         values = dict(line.split(":",1) for line in meta.read_text().splitlines() if ":" in line)
         if "status" in values or values.get("exitcode") != "0":
             raise RuntimeError("Invalid Java sandbox result")
@@ -130,7 +136,7 @@ def main():
     info = ISO.lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o700:
         raise RuntimeError("Expected root-only Isolate")
-    for flag in ("RINZLER_API_ONLY", "RINZLER_HOST_QA"):
+    for flag in ("RINZLER_API_ONLY", "RINZLER_HOST_QA", "RINZLER_HOST_QA_JAVA"):
         if command(["docker", "exec", "rinzler-qa-api", "printenv", flag]).strip() != "1":
             raise RuntimeError("Host QA mode required")
     command(["systemctl", "is-active", "rinzler-isolate-qa"])
