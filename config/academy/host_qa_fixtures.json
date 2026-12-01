@@ -1,0 +1,44 @@
+[
+  {
+    "id": 1401,
+    "source": "print(sum(map(int, input().split())))",
+    "cases": [
+      {
+        "input": "10 20\n",
+        "output": "30\n"
+      },
+      {
+        "input": "-2 5\n",
+        "output": "3\n"
+      }
+    ]
+  },
+  {
+    "id": 1501,
+    "source": "import java.util.Scanner;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner input = new Scanner(System.in);\n        System.out.println(input.nextInt() + input.nextInt());\n    }\n}",
+    "cases": [
+      {
+        "input": "10 20\n",
+        "output": "30\n"
+      },
+      {
+        "input": "-2 5\n",
+        "output": "3\n"
+      }
+    ]
+  },
+  {
+    "id": 1502,
+    "source": "import java.util.Scanner;\npublic class Main {\n    public static void main(String[] args) {\n        Scanner input = new Scanner(System.in);\n        System.out.println(input.nextInt() + input.nextInt());\n    }\n}",
+    "cases": [
+      {
+        "input": "10 20\n",
+        "output": "30\n"
+      },
+      {
+        "input": "-2 5\n",
+        "output": "3\n"
+      }
+    ]
+  }
+]
