@@ -1,4 +1,4 @@
-name: Judge0M development checks
+name: Project Rinzler development checks
 
 on:
   push:
@@ -19,7 +19,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: judge0m-dev-${{ github.ref }}
+  group: rinzler-dev-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -36,6 +36,11 @@ jobs:
           ruby tests/academy/sandbox_slots_test.rb
           ruby tests/academy/api_auth_test.rb
           ruby tests/academy/runtime_catalog_test.rb
+          ruby tests/academy/submission_queue_test.rb
+          ruby -c deploy/academy/worker-loop.rb
+          ruby -c app/controllers/health_controller.rb
+          ruby -c db/migrate/20261201081700_add_rinzler_queue_index.rb
+          bash -n deploy/academy/run-worker.sh
           python3 tests/academy/python_runtime_smoke.py --python "$(command -v python3)" --version "$(python3 -c 'import sys; print(sys.version.split()[0])')"
           bash -n deploy/academy/build-python.sh
           ruby -c app/controllers/sessions_controller.rb
@@ -78,7 +83,7 @@ jobs:
     env:
       BUNDLE_GEMFILE: Gemfile.academy
       RAILS_ENV: test
-      JUDGE0_VERSION: 1.13.1-academy.dev.4
+      JUDGE0_VERSION: 1.13.1-rinzler.dev.8
       AUTHN_TOKEN: test-only-api-token
       AUTHZ_TOKEN: test-only-admin-token
       SECRET_KEY_BASE: test-only-not-production-012345678901234567890123456789012345678901234567890
