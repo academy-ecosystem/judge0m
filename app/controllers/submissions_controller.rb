@@ -187,7 +187,7 @@ class SubmissionsController < ApplicationController
 
   def reject_api_only_writes
     return if action_name == "create" && host_qa_enabled?
-    if ENV["RINZLER_API_ONLY"] == "1"
+    if ENV["RINZLER_API_ONLY"] == "1" || ENV["RINZLER_HOST_QA"] == "1"
       render json: { error: "API-only QA: execution disabled" }, status: :service_unavailable
     end
   end
