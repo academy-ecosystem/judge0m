@@ -1,3 +1,13 @@
+# Project Rinzler
+
+Rinzler is an experimental modernization fork of [Judge0 CE](https://github.com/judge0/judge0), intended as the execution backend for Universal Trainer. Former development name: Judge0M.
+
+**Current development stage: 1.13.1-rinzler.dev.8.** This branch is not approved for deployment or execution of untrusted submissions. See [Rinzler development and VM acceptance](docs/academy/rinzler-dev8.md). Python, Java and C++ profile implementations retain their assigned IDs.
+
+The original Judge0 documentation and attribution are preserved below. Its deployment instructions describe upstream, not the Rinzler candidate. License: GPL-3.0.
+
+---
+
 [![Judge0 Wallpaper](./.github/Judge0%20Wallpaper%2002%20Center%20White%208192x4608.png)](https://judge0.com)
 
 # Judge0
