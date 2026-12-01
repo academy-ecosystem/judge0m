@@ -185,6 +185,18 @@ if [ ! -e "$PREFIX" ] && [ ! -L "$PREFIX" ]; then
   mv "$WORK/gcc15" "$PREFIX"
 fi
 test "$("$PREFIX/bin/g++" -dumpfullversion)" = 15.3.0
+echo "=== Binutils preflight ==="
+test -x /usr/bin/as
+test -x /usr/bin/ld
+/usr/bin/as --version | sed -n '1p'
+/usr/bin/ld --version | sed -n '1p'
+for compiler in /usr/bin/g++-13 "$PREFIX/bin/g++"; do
+  for tool in as ld; do
+    resolved=$(env -i PATH=/usr/bin:/bin "$compiler" -B/usr/bin/ -print-prog-name="$tool")
+    test "$resolved" = "/usr/bin/$tool"
+    echo "$compiler: $tool => $resolved"
+  done
+done
 for binary in "$PREFIX/bin/g++" "$("$PREFIX/bin/g++" -print-prog-name=cc1plus)" "$("$PREFIX/bin/g++" -print-prog-name=collect2)"; do
   ldd "$binary" > "$WORK/ldd"
   cat "$WORK/ldd"
@@ -192,7 +204,7 @@ for binary in "$PREFIX/bin/g++" "$("$PREFIX/bin/g++" -print-prog-name=cc1plus)" 
 done
 # Native fixed compiler sanity check before switching the live worker.
 printf '#include <iostream>\nint main(){std::cout << 30 << "\\n";}\n' > "$WORK/probe.cpp"
-"$PREFIX/bin/g++" -std=c++23 -static-libstdc++ -static-libgcc "$WORK/probe.cpp" -o "$WORK/probe"
+env -i PATH=/usr/bin:/bin "$PREFIX/bin/g++" -B/usr/bin/ -std=c++23 -static-libstdc++ -static-libgcc "$WORK/probe.cpp" -o "$WORK/probe"
 test "$("$WORK/probe")" = 30
 echo "GCC 15 private runtime: PASS"
 
