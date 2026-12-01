@@ -144,7 +144,7 @@ if [ ! -e "$PREFIX" ] && [ ! -L "$PREFIX" ]; then
   docker run --name "$BUILDER" --network none --cap-drop ALL --security-opt no-new-privileges \
     --memory 3g --memory-swap 3g --cpus 1.5 --pids-limit 256 \
     rinzler-gcc15-builder:15.3.0 bash -ec '
-      tar -xf gcc.tar.xz
+      tar --no-same-owner -xf gcc.tar.xz
       mkdir obj && cd obj
       export CFLAGS="-O2 -g0" CXXFLAGS="-O2 -g0"
       ../gcc-15.3.0/configure --prefix=/usr/local/judge0m/gcc/15.3.0 \
