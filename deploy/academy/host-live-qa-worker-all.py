@@ -138,6 +138,9 @@ def execute_cpp(language, fixture, metadata):
     def phase(name, argv, stdin=""):
         meta = metadata.with_name(name+".meta")
         options = ["-s", "-t", "8", "-w", "15", "-k", "8192", "-p48", "-f", "2048", "--cg-mem=393216"]
+        # Isolate starts with a minimal environment. Expose only fixed system tool paths during compilation.
+        if name == "compile":
+            options += ["--env=PATH=/usr/bin:/bin"]
         try:
             out = command(args + options + ["-M", str(meta), "--run", "--"] + argv, input=stdin)
         except subprocess.CalledProcessError as error:
@@ -159,7 +162,7 @@ def execute_cpp(language, fixture, metadata):
             file.write(profile["source"])
         src.chmod(0o644)
         flags = ["-static-libstdc++","-static-libgcc"] if version == 15 else []
-        _, cm = phase("compile", [compiler,"-std="+standard,"-O2","-Wall","-Wextra","-pedantic-errors","-finput-charset=UTF-8","-fexec-charset=UTF-8"]+flags+["main.cpp","-o","main"])
+        _, cm = phase("compile", [compiler,"-B/usr/bin/","-std="+standard,"-O2","-Wall","-Wextra","-pedantic-errors","-finput-charset=UTF-8","-fexec-charset=UTF-8"]+flags+["main.cpp","-o","main"])
         stdout, rm = phase("run", ["./main"], pair["input"])
         if stdout != pair["output"]:
             raise RuntimeError("Unexpected C++ output")
