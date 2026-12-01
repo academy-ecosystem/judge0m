@@ -22,6 +22,9 @@ NEW_STARTED=0
 BUILDER=""
 OLD_ENV="$DIR/backend-host-multi.env"
 NEW_ENV="$DIR/backend-host-all.env"
+LOGDIR="$DIR/diagnostics/cpp-$(date +%Y%m%d-%H%M%S)-$"
+install -d -m 700 "$LOGDIR"
+NEW_CREATED=0
 
 docker_rails() {
   local image="$1" env="$2"
@@ -31,8 +34,14 @@ docker_rails() {
     --memory 1g --cpus 1.5 --pids-limit 128 "$image" bundle exec rails "$@"
 }
 queue_empty() {
-  curl --noproxy '*' -fsS --max-time 5 -H @"$DIR/api.header" "$URL/workers" |
-    python3 -c 'import json,sys; r=json.load(sys.stdin); assert len(r)==1 and r[0]["size"]==r[0]["working"]==0'
+  local body
+  body=$(curl --noproxy '*' -fsS --max-time 5 -H @"$DIR/api.header" "$URL/workers") || return 1
+  python3 -c 'import json,sys
+try:
+    r=json.load(sys.stdin)
+    sys.exit(0 if len(r)==1 and r[0]["size"]==r[0]["working"]==0 else 1)
+except (ValueError, KeyError, TypeError):
+    sys.exit(1)' <<< "$body"
 }
 start_old() {
   systemctl reset-failed "$OLD" 2>/dev/null || true
@@ -60,6 +69,14 @@ cleanup() {
   local rc=$?
   set +e
   if [ -n "$BUILDER" ]; then docker rm -f "$BUILDER" >/dev/null 2>&1 || true; fi
+  if (( rc != 0 )); then
+    echo "Installation failed (exit $rc); diagnostics: $LOGDIR"
+    if (( NEW_CREATED )); then
+      docker logs --tail 200 "$API" > "$LOGDIR/api.log" 2>&1 || true
+      docker inspect --format 'Status={{.State.Status}} ExitCode={{.State.ExitCode}} OOMKilled={{.State.OOMKilled}} Error={{.State.Error}} Ports={{json .NetworkSettings.Ports}}' "$API" > "$LOGDIR/api-state.txt" 2>&1 || true
+    fi
+    journalctl -u "$NEW" -n 80 --no-pager > "$LOGDIR/worker.log" 2>&1 || true
+  fi
   if (( rc != 0 && STOPPED )); then
     echo "=== ROLLBACK / QUEUE SAFETY ==="
     if (( NEW_STARTED )); then
@@ -87,7 +104,7 @@ cleanup() {
         fi
         docker start "$API" || { rm -rf -- "$WORK"; exit 1; }
         for i in $(seq 1 60); do
-          queue_empty && break
+          queue_empty 2>/dev/null && break
           sleep 1
         done
       fi
@@ -125,6 +142,7 @@ df -h /
 free -h
 
 echo "=== 2. GCC 13 and private GCC 15.3.0 ==="
+if [ ! -x /usr/bin/g++-13 ]; then
 apt-get update
 apt-get -s install --no-install-recommends g++-13 > "$WORK/apt-plan"
 if grep -Eq '^Remv |^Inst [^ ]+ \[' "$WORK/apt-plan"; then
@@ -133,6 +151,7 @@ if grep -Eq '^Remv |^Inst [^ ]+ \[' "$WORK/apt-plan"; then
   exit 1
 fi
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends g++-13
+fi
 test "$(/usr/bin/g++-13 -dumpversion | cut -d. -f1)" = 13
 PREFIX=/usr/local/judge0m/gcc/15.3.0
 if [ ! -e "$PREFIX" ] && [ ! -L "$PREFIX" ]; then
@@ -229,17 +248,28 @@ docker rename "$API" "$BACKUP"
 REGISTRY=1
 docker_rails "$IMAGE" "$NEW_ENV" db:seed
 docker_rails "$IMAGE" "$NEW_ENV" runner deploy/academy/verify-runtime-registry.rb
-docker run -d --name "$API" --network rinzler-qa-net \
+docker create --name "$API" --network rinzler-qa-access \
   --env-file "$NEW_ENV" --cap-drop ALL --security-opt no-new-privileges \
   --memory 768m --cpus 1 --pids-limit 128 -p 127.0.0.1:2358:2358 \
   "$IMAGE" bundle exec rails server -b 0.0.0.0 -p 2358
-docker network connect rinzler-qa-access "$API"
-for i in $(seq 1 60); do
-  if curl --noproxy '*' -fsS --max-time 3 -H @"$DIR/api.header" "$URL/about" >/dev/null 2>&1; then break; fi
+NEW_CREATED=1
+docker network connect rinzler-qa-net "$API"
+docker start "$API"
+READY=0
+for i in $(seq 1 90); do
+  if [ "$(docker inspect -f '{{.State.Running}}' "$API")" != true ]; then
+    echo "New API exited; see saved diagnostics."
+    exit 1
+  fi
+  if curl --noproxy '*' -fsS --max-time 3 -H @"$DIR/api.header" "$URL/about" > "$LOGDIR/about.json" 2> "$LOGDIR/curl-error.txt"; then
+    READY=1
+    break
+  fi
   sleep 1
 done
-curl --noproxy '*' -fsS -H @"$DIR/api.header" "$URL/about" |
-  python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["host_qa_profiles"]==[1401,1501,1502,1601,1602,1603,1701,1702,1703]; print("Multilang API: PASS")'
+test "$READY" = 1
+docker port "$API"
+python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["host_qa_profiles"]==[1401,1501,1502,1601,1602,1603,1701,1702,1703]; print("Multilang API: PASS")' < "$LOGDIR/about.json"
 queue_empty
 NEW_STARTED=1
 systemctl reset-failed "$NEW" 2>/dev/null || true
