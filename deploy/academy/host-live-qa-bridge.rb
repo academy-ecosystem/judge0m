@@ -9,7 +9,7 @@ abort "Host QA only" unless ENV["POSTGRES_DB"] == "rinzler_qa" &&
 
 module HostLiveBridge
   PROFILES = JSON.parse(File.read(Rails.root.join("config/academy/host_qa_fixtures.json"))).to_h { |p| [p.fetch("id"), p] }.freeze
-  IDS = ENV["RINZLER_HOST_QA_JAVA"] == "1" ? [1401,1501,1502] : [1401]
+  IDS = ENV["RINZLER_HOST_QA_JAVA"] == "1" ? (ENV["RINZLER_HOST_QA_CPP"] == "1" ? [1401,1501,1502,1601,1602,1603,1701,1702,1703] : [1401,1501,1502]) : [1401]
   QUEUE = Academy::SubmissionQueue
   module_function
 
