@@ -1,6 +1,7 @@
 require_relative "../../lib/academy/submission_queue"
 
 class SubmissionsController < ApplicationController
+  before_action :reject_api_only_writes, only: [:create, :batch_create, :destroy]
   before_action :authorize_request, only: [:index, :destroy]
   before_action :check_maintenance, only: [:create, :destroy]
   before_action :check_wait, only: [:create] # Wait in batch_create is not allowed
@@ -156,6 +157,12 @@ class SubmissionsController < ApplicationController
   end
 
   private
+
+  def reject_api_only_writes
+    if ENV["RINZLER_API_ONLY"] == "1"
+      render json: { error: "API-only QA: execution disabled" }, status: :service_unavailable
+    end
+  end
 
   def submission_params(params)
     submission_params = params.permit(
