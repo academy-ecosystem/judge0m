@@ -1,9 +1,8 @@
 require_relative "../../lib/academy/sandbox_slots"
 require_relative "../../lib/academy/runtime_catalog"
+require_relative "../../lib/academy/submission_queue"
 
 class IsolateJob < ApplicationJob
-  retry_on RuntimeError, wait: 0.1.seconds, attempts: 100
-
   queue_as ENV["JUDGE0_VERSION"].to_sym
 
   STDIN_FILE_NAME = "stdin.txt"
@@ -18,8 +17,16 @@ class IsolateJob < ApplicationJob
               :stderr_file, :metadata_file, :additional_files_archive_file
 
   def perform(submission_id)
-    @submission = Submission.find(submission_id)
-    submission.update(status: Status.process, started_at: DateTime.now, execution_host: ENV["HOSTNAME"])
+    @submission = nil
+    @slot = nil
+    @sandbox_initialized = false
+    if ENV.fetch("JUDGE0_RUNTIME_CATALOG", "legacy") == "academy"
+      @submission = Academy::SubmissionQueue.claim(submission_id)
+      return unless submission
+    else
+      @submission = Submission.find(submission_id)
+      submission.update!(status: Status.process, started_at: DateTime.now, execution_host: ENV["HOSTNAME"])
+    end
 
     if submission.enable_per_process_and_thread_time_limit || submission.enable_per_process_and_thread_memory_limit
       raise "Per-process resource limits are not supported by the cgroups v2 worker."
@@ -69,10 +76,11 @@ class IsolateJob < ApplicationJob
     submission.memory = memory.inject(&:+).to_f / memory.size
     submission.save
 
-  rescue Exception => e
-    raise e.message unless submission
-    submission.update(message: e.message, status: Status.boxerr, finished_at: DateTime.now)
-    cleanup(raise_exception = false)
+  rescue StandardError => e
+    raise unless submission
+    Rails.logger.error("Rinzler execution failure for submission #{submission.id}: #{e.class}")
+    submission.update_columns(message: "Execution infrastructure error", status_id: 13, finished_at: Time.current, updated_at: Time.current)
+    cleanup(false)
   ensure
     begin
       @slot&.release
