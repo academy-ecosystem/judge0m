@@ -1,0 +1,89 @@
+# frozen_string_literal: true
+# Persistent stdin/stdout bridge; no listener, no shell execution, no host access.
+require "json"
+require Rails.root.join("lib/academy/submission_queue").to_s
+
+abort "Host QA only" unless ENV["POSTGRES_DB"] == "rinzler_qa" &&
+  ENV["RINZLER_API_ONLY"] == "1" && ENV["RINZLER_HOST_QA"] == "1" &&
+  ENV["JUDGE0_RUNTIME_CATALOG"] == "academy"
+
+module HostLiveBridge
+  SOURCE = "print(sum(map(int, input().split())))"
+  FIXTURES = {"positive" => ["10 20\n", "30\n"], "negative" => ["-2 5\n", "3\n"]}.freeze
+  QUEUE = Academy::SubmissionQueue
+  module_function
+
+  def fixture(row)
+    return unless row.language_id == 1401 && !row.enable_network && !row.is_project &&
+      row.compiler_options.blank? && row.command_line_arguments.blank? &&
+      row.additional_files.blank? && row.callback_url.blank?
+    FIXTURES.find { |_, pair| row.source_code == SOURCE && row.stdin == pair[0] && row.expected_output == pair[1] }
+  end
+
+  def call(action, payload)
+    case action
+    when "ready"
+      raise "unfinished running job" if Submission.unscoped.where(status_id: 2).exists?
+      {ready: true}
+    when "claim_next"
+      raise "unfinished running job" if Submission.unscoped.where(status_id: 2).exists?
+      id = QUEUE.next_id
+      return {id: nil} unless id
+      row = QUEUE.claim(id)
+      raise "claim failed" unless row
+      pair = fixture(row)
+      unless pair
+        fail_job(id)
+        raise "unapproved submission"
+      end
+      {id: id, fixture: pair[0]}
+    when "finish"
+      id = Integer(payload.fetch("id"))
+      row = Submission.unscoped.find(id)
+      raise "not processing" unless row.status_id == 2
+      pair = fixture(row)
+      raise "unapproved result target" unless pair
+      stdout = payload.fetch("stdout")
+      elapsed = Float(payload.fetch("time"))
+      wall = Float(payload.fetch("wall_time"))
+      memory = Integer(payload.fetch("memory"))
+      raise "invalid metrics" unless elapsed.finite? && wall.finite? && elapsed.between?(0,5) && wall.between?(0,6) && memory.between?(0,131072)
+      raise "unexpected stdout" unless stdout == pair[1][1]
+      row.stdout = stdout
+      row.stderr = ""
+      row.assign_attributes(status_id: 3, exit_code: 0, time: elapsed, wall_time: wall, memory: memory, finished_at: Time.current)
+      row.save!
+      {id: id, status: 3}
+    when "fail"
+      {updated: fail_job(Integer(payload.fetch("id")))}
+    else
+      raise "unknown action"
+    end
+  end
+
+  def fail_job(id)
+    Submission.unscoped.where(id: id, status_id: 2).update_all(
+      status_id: 13, message: "Controlled QA worker failed", finished_at: Time.current, updated_at: Time.current)
+  end
+end
+
+STDOUT.sync = true
+STDIN.each_line(8192) do |line|
+  seq = nil
+  begin
+    raise "oversized request" unless line.end_with?("\n") && line.bytesize <= 8192
+    request = JSON.parse(line)
+    seq = request.fetch("seq")
+    raise "invalid sequence" unless seq.is_a?(Integer) && seq.positive?
+    payload = request.fetch("payload")
+    raise "invalid payload" unless payload.is_a?(Hash)
+    result = ActiveRecord::Base.uncached do
+      HostLiveBridge.call(request.fetch("action"), payload)
+    end
+    puts "RINZLER_RPC=" + JSON.generate(seq: seq, result: result)
+  rescue StandardError => error
+    warn "Host QA bridge stopped: #{error.class}"
+    puts "RINZLER_RPC=" + JSON.generate(seq: seq, error: "Host QA bridge failure")
+    break
+  end
+end
