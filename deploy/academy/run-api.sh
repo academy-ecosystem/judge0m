@@ -14,7 +14,9 @@ export JUDGE0_RUNTIME_CATALOG=academy
 : "${JUDGE0_ENABLED_LANGUAGE_IDS:?Explicit approved runtime IDs required}"
 ruby -r ./lib/academy/runtime_catalog -e 'c = Academy::RuntimeCatalog; c.enabled_ids(c.load_profiles, mode: "academy", selection: ENV.fetch("JUDGE0_ENABLED_LANGUAGE_IDS"))'
 export AUTHN_HEADER="${AUTHN_HEADER:-X-Auth-Token}" AUTHZ_HEADER="${AUTHZ_HEADER:-X-Auth-User}"
-export JUDGE0_VERSION="${JUDGE0_VERSION:-1.13.1-academy.dev.4}"
+export JUDGE0_VERSION="${JUDGE0_VERSION:-1.13.1-rinzler.dev.8}"
+export JUDGE0_SOURCE_CODE="https://github.com/academy-ecosystem/rinzler"
+export JUDGE0_HOMEPAGE="https://github.com/academy-ecosystem/rinzler"
 export PORT="${PORT:-2358}" RAILS_MAX_THREADS="${RAILS_MAX_THREADS:-4}" RAILS_SERVER_PROCESSES="${RAILS_SERVER_PROCESSES:-1}"
 export ENABLE_WAIT_RESULT=false ENABLE_CALLBACKS=false ALLOW_ENABLE_NETWORK=false ENABLE_NETWORK=false
 export ENABLE_ADDITIONAL_FILES=false ENABLE_COMPILER_OPTIONS=false ENABLE_COMMAND_LINE_ARGUMENTS=false
