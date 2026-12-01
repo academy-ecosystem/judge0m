@@ -1,6 +1,5 @@
 class InfoController < ApplicationController
   @@license ||= File.read("LICENSE")
-  @@isolate ||= `isolate --version`
 
   def system_info
     render json: SystemInfo.sys_info
@@ -28,7 +27,16 @@ class InfoController < ApplicationController
   end
 
   def isolate
-    render plain: @@isolate
+    begin
+      output = IO.popen(["isolate", "--version"], err: [:child, :out], &:read)
+      if $?.success?
+        render plain: output
+      else
+        render plain: "Isolate unavailable", status: :service_unavailable
+      end
+    rescue Errno::ENOENT, Errno::EACCES
+      render plain: "Isolate unavailable", status: :service_unavailable
+    end
   end
 
   def statistics
