@@ -58,9 +58,12 @@ class SubmissionsController < ApplicationController
 
   def show
     token = params[:token]
-    render json: Rails.cache.fetch("#{token}", expires_in: Config::SUBMISSION_CACHE_DURATION, race_condition_ttl: 0.1*Config::SUBMISSION_CACHE_DURATION) {
+    submission = if academy_queue?
       Submission.find_by!(token: token)
-    }, base64_encoded: @base64_encoded, fields: @requested_fields
+    else
+      Rails.cache.fetch("#{token}", expires_in: Config::SUBMISSION_CACHE_DURATION, race_condition_ttl: 0.1*Config::SUBMISSION_CACHE_DURATION) { Submission.find_by!(token: token) }
+    end
+    render json: submission, base64_encoded: @base64_encoded, fields: @requested_fields
   rescue Encoding::UndefinedConversionError
     render_conversion_error(:bad_request)
   end
