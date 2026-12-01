@@ -11,6 +11,10 @@ source = "print(sum(map(int, input().split())))"
 fixtures = {"positive" => ["10 20\n", "30\n"], "negative" => ["-2 5\n", "3\n"]}
 payload = JSON.parse(ENV.fetch("RINZLER_QA_PAYLOAD", "{}"))
 case ENV.fetch("RINZLER_QA_ACTION")
+when "next"
+  abort "Host live mode required" unless ENV["RINZLER_HOST_QA"] == "1"
+  abort "Unfinished running job requires operator review" if Submission.unscoped.where(status_id: 2).exists?
+  result = {id: queue.next_id}
 when "enqueue"
   input, expected = fixtures.fetch(payload.fetch("fixture"))
   abort "Existing unfinished submissions" if Submission.unscoped.where(status_id: [1,2]).exists?
