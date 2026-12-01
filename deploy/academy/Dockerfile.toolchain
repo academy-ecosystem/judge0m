@@ -25,7 +25,7 @@ COPY tests/academy/cpp_runtime_smoke.py /opt/judge0m/cpp_runtime_smoke.py
 RUN useradd --system --create-home --uid 10001 toolcheck
 USER toolcheck
 RUN bash /opt/judge0m/toolchain_smoke.sh "$UBUNTU_VERSION" && \
-    python3 /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version 21 && \
-    python3 /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version 25 && \
-    python3 /opt/judge0m/cpp_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --gcc "$(if [ "$UBUNTU_VERSION" = 26.04 ]; then echo 15; else echo 13; fi)"
+    /opt/judge0m/bin/python /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version 21 && \
+    /opt/judge0m/bin/python /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version 25 && \
+    /opt/judge0m/bin/python /opt/judge0m/cpp_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --gcc "$(if [ "$UBUNTU_VERSION" = 26.04 ]; then echo 15; else echo 13; fi)"
 CMD ["/bin/bash", "/opt/judge0m/toolchain_smoke.sh"]
