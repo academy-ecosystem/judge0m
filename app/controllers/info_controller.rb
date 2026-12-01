@@ -14,7 +14,8 @@ class InfoController < ApplicationController
       version: ENV["JUDGE0_VERSION"],
       homepage: ENV["JUDGE0_HOMEPAGE"],
       source_code: ENV["JUDGE0_SOURCE_CODE"],
-      maintainer: ENV["JUDGE0_MAINTAINER"]
+      maintainer: ENV["JUDGE0_MAINTAINER"],
+      host_qa_mode: (ENV["RINZLER_API_ONLY"] == "1" && ENV["RINZLER_HOST_QA"] == "1" && ENV["JUDGE0_RUNTIME_CATALOG"] == "academy" && ENV["POSTGRES_DB"] == "rinzler_qa") ? "fixed-python-1401-v1" : nil
     }
   end
 
