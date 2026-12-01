@@ -2,7 +2,7 @@
 # One-shot root-operated QA bridge. Run only inside the dedicated API container.
 # No host filesystem, Docker socket or sudo access is granted to Rails.
 require "json"
-require_relative "../../lib/academy/submission_queue"
+require Rails.root.join("lib/academy/submission_queue").to_s
 abort "Wrong QA database" unless ENV["POSTGRES_DB"] == "rinzler_qa"
 abort "API gate must remain closed" unless ENV["RINZLER_API_ONLY"] == "1"
 abort "Wrong runtime mode" unless ENV["JUDGE0_RUNTIME_CATALOG"] == "academy"
