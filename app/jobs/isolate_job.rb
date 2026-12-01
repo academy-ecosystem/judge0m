@@ -74,13 +74,16 @@ class IsolateJob < ApplicationJob
 
     submission.time = time.inject(&:+).to_f / time.size
     submission.memory = memory.inject(&:+).to_f / memory.size
-    submission.save
+    submission.save!
 
   rescue StandardError => e
     raise unless submission
     Rails.logger.error("Rinzler execution failure for submission #{submission.id}: #{e.class}")
-    submission.update_columns(message: "Execution infrastructure error", status_id: 13, finished_at: Time.current, updated_at: Time.current)
-    cleanup(false)
+    begin
+      cleanup(false)
+    ensure
+      submission.update_columns(message: "Execution infrastructure error", status_id: 13, finished_at: Time.current, updated_at: Time.current)
+    end
   ensure
     begin
       @slot&.release
