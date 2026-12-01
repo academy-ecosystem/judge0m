@@ -169,18 +169,21 @@ class SubmissionsController < ApplicationController
   end
 
   def host_qa_submission
-    return unless @base64_encoded && params[:language_id].to_s == "1401"
-    return unless params[:source_code].is_a?(String) && params[:stdin].is_a?(String)
-    return if params[:source_code].bytesize > 256 || params[:stdin].bytesize > 64
-    source = "print(sum(map(int, input().split())))"
-    return unless Base64.strict_decode64(params[:source_code]) == source
+    return unless @base64_encoded
+    ids = ENV["RINZLER_HOST_QA_JAVA"] == "1" ? [1401,1501,1502] : [1401]
+    id = ids.find { |value| value.to_s == params[:language_id].to_s }
+    return unless id && params[:source_code].is_a?(String) && params[:stdin].is_a?(String)
+    return if params[:source_code].bytesize > 1024 || params[:stdin].bytesize > 64
+    profile = JSON.parse(File.read(Rails.root.join("config/academy/host_qa_fixtures.json"))).find { |p| p.fetch("id") == id }
+    return unless profile && Base64.strict_decode64(params[:source_code]) == profile.fetch("source")
     input = Base64.strict_decode64(params[:stdin])
-    expected = {"10 20\n" => "30\n", "-2 5\n" => "3\n"}[input]
-    return unless expected
-    # Only canonical server-owned attributes enter the queue. Client options are ignored.
-    Submission.new(language_id: 1401, source_code: source, stdin: input, expected_output: expected,
-      number_of_runs: 1, cpu_time_limit: 2, wall_time_limit: 5, memory_limit: 131072,
-      stack_limit: 8192, max_processes_and_or_threads: 1, max_file_size: 128, enable_network: false)
+    pair = profile.fetch("cases").find { |p| p.fetch("input") == input }
+    return unless pair
+    java = id != 1401
+    Submission.new(language_id: id, source_code: profile.fetch("source"), stdin: input, expected_output: pair.fetch("output"),
+      number_of_runs: 1, cpu_time_limit: java ? 8 : 2, wall_time_limit: java ? 15 : 5,
+      memory_limit: java ? 393216 : 131072, stack_limit: 8192,
+      max_processes_and_or_threads: java ? 48 : 1, max_file_size: java ? 2048 : 128, enable_network: false)
   rescue ArgumentError
     nil
   end
