@@ -5,6 +5,7 @@ require_relative '../../lib/academy/submission_queue'
 
 # This version deliberately accepts only a language ID and runs reviewed fixtures.
 class QaGroupsController < ApplicationController
+  wrap_parameters false
   before_action :require_group_mode
   before_action :check_maintenance, only: [:create]
 

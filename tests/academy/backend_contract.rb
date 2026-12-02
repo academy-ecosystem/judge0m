@@ -6,7 +6,7 @@ raise "Disposable test database required" unless ENV["POSTGRES_DB"] == "judge0_t
 
 session = ActionDispatch::Integration::Session.new(Rails.application)
 def expect_status(session, expected, label)
-  raise "#{label}: expected HTTP #{expected}, got #{session.response.status}" unless session.response.status == expected
+  raise "#{label}: expected HTTP #{expected}, got #{session.response.status}: #{session.response.body}" unless session.response.status == expected
   puts "PASS: #{label}"
 end
 
