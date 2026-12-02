@@ -8,6 +8,9 @@ on:
       - '.github/workflows/acceptance-worker-smoke.yml'
       - 'deploy/academy/run-worker.sh'
       - 'app/jobs/isolate_job.rb'
+      - 'tests/academy/native_worker_smoke.rb'
+      - 'deploy/academy/build-python.sh'
+      - 'config/academy/runtime_profiles.json'
   workflow_dispatch:
 
 permissions:
@@ -20,7 +23,7 @@ concurrency:
 jobs:
   trusted-worker:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 55
     env:
       BUNDLE_GEMFILE: Gemfile.academy
       RAILS_ENV: production
@@ -94,7 +97,7 @@ jobs:
           set -euo pipefail
           test "${RUNNER_ENVIRONMENT:-}" = github-hosted
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libcap-dev libseccomp-dev libsystemd-dev g++-13
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libcap-dev libseccomp-dev libsystemd-dev g++-13 openjdk-21-jdk-headless ca-certificates curl xz-utils python3 libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev libffi-dev liblzma-dev libncurses-dev libgdbm-dev libzstd-dev uuid-dev
           source_dir="$RUNNER_TEMP/isolate-src"
           git init "$source_dir"
           git -C "$source_dir" remote add origin https://github.com/ioi/isolate.git
@@ -112,7 +115,11 @@ jobs:
           isolate --version
           isolate --check-config
           bash deploy/academy/check-host.sh
-      - name: Native worker with closed API admission and one trusted database fixture
+          sudo bash deploy/academy/build-python.sh 3.14.10 "$PWD/config/academy/runtime_profiles.json" 4
+          /usr/local/judge0m/python/3.14.10/bin/python3.14 --version
+          /usr/lib/jvm/java-21-openjdk-amd64/bin/java -version
+          /usr/bin/g++-13 --version
+      - name: Native worker with closed API admission and seven trusted database fixtures
         shell: bash
         run: |
           set -euo pipefail
@@ -136,7 +143,7 @@ jobs:
           bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-worker.log" 2>&1 &
           worker_pid=$!
           # The API admission flag remains zero. No HTTP listener is started.
-          # Only this repository-controlled source is inserted directly in the disposable DB.
+          # Only the fixed repository-controlled cases are inserted into the disposable DB.
           bundle exec rails runner tests/academy/native_worker_smoke.rb
           kill -0 "$worker_pid"
           kill -TERM "$worker_pid"
