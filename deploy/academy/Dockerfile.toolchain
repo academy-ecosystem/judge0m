@@ -1,0 +1,31 @@
+# Development-only toolchain image. No Judge0 API or privileged sandbox execution.
+ARG UBUNTU_VERSION=26.04
+FROM ubuntu:${UBUNTU_VERSION} AS toolchain
+ARG UBUNTU_VERSION
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN set -eux; \
+    case "$UBUNTU_VERSION" in \
+      26.04) python=python3.14; compiler=g++-15 ;; \
+      24.04) python=python3.12; compiler=g++-13 ;; \
+      *) echo "Unsupported Ubuntu release: $UBUNTU_VERSION" >&2; exit 1 ;; \
+    esac; \
+    apt-get update; \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      "$python" "$compiler" openjdk-21-jdk-headless openjdk-25-jdk-headless \
+      ca-certificates ruby ruby-dev ruby-bundler build-essential pkg-config libpq-dev; \
+    rm -rf /var/lib/apt/lists/*; \
+    mkdir -p /opt/judge0m/bin /opt/judge0m/evidence; \
+    ln -s "/usr/bin/$python" /opt/judge0m/bin/python; \
+    ln -s "/usr/bin/$compiler" /opt/judge0m/bin/g++; \
+    dpkg-query -W -f='${Package}\t${Version}\n' | sort > /opt/judge0m/evidence/packages.tsv
+COPY tests/academy/toolchain_smoke.sh /opt/judge0m/toolchain_smoke.sh
+COPY config/academy/runtime_profiles.json /opt/judge0m/runtime_profiles.json
+COPY tests/academy/java_runtime_smoke.py /opt/judge0m/java_runtime_smoke.py
+COPY tests/academy/cpp_runtime_smoke.py /opt/judge0m/cpp_runtime_smoke.py
+RUN useradd --system --create-home --uid 10001 toolcheck
+USER toolcheck
+RUN bash /opt/judge0m/toolchain_smoke.sh "$UBUNTU_VERSION" && \
+    /opt/judge0m/bin/python /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version 21 && \
+    /opt/judge0m/bin/python /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version 25 && \
+    /opt/judge0m/bin/python /opt/judge0m/cpp_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --gcc "$(if [ "$UBUNTU_VERSION" = 26.04 ]; then echo 15; else echo 13; fi)"
+CMD ["/bin/bash", "/opt/judge0m/toolchain_smoke.sh"]

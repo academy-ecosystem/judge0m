@@ -1,0 +1,167 @@
+name: Project Rinzler development checks
+
+on:
+  push:
+    branches:
+      - dev/academy-modernization
+    paths:
+      - 'app/**'
+      - 'config/**'
+      - 'db/**'
+      - 'Gemfile.academy'
+      - 'lib/academy/**'
+      - 'tests/academy/**'
+      - 'deploy/academy/**'
+      - '.github/workflows/academy-development.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rinzler-dev-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          ruby --version
+          ruby -c app/jobs/isolate_job.rb
+          ruby tests/academy/sandbox_slots_test.rb
+          ruby tests/academy/api_auth_test.rb
+          ruby tests/academy/runtime_catalog_test.rb
+          ruby tests/academy/submission_queue_test.rb
+          python3 tests/academy/host_qa_compile_once_test.py
+          python3 -m py_compile deploy/academy/host-qa-compile-once.py deploy/academy/host-qa-compile-once-smoke.py
+          ruby -c deploy/academy/worker-loop.rb
+          ruby -c app/controllers/health_controller.rb
+          ruby -c db/migrate/20261201081700_add_rinzler_queue_index.rb
+          bash -n deploy/academy/run-worker.sh
+          python3 tests/academy/python_runtime_smoke.py --python "$(command -v python3)" --version "$(python3 -c 'import sys; print(sys.version.split()[0])')"
+          bash -n deploy/academy/build-python.sh
+          ruby -c app/controllers/sessions_controller.rb
+          ruby -c app/controllers/submissions_controller.rb
+          ruby -c db/seeds.rb
+          bash -n deploy/academy/run-api.sh
+          python3 -m py_compile tests/academy/smoke_api.py tests/academy/cpp_runtime_smoke.py
+          for script in tests/academy/toolchain_smoke.sh deploy/academy/{check-host,build-matrix}.sh; do
+            bash -n "$script"
+          done
+  toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and verify trusted language fixtures
+        env:
+          TARGET_UBUNTU: ${{ matrix.ubuntu }}
+        run: |
+          docker build --platform linux/amd64 --file deploy/academy/Dockerfile.toolchain \
+            --build-arg "UBUNTU_VERSION=$TARGET_UBUNTU" --tag judge0m-toolchain:ci .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci
+          for jdk in 21 25; do
+            docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci \
+              /opt/judge0m/bin/python /opt/judge0m/java_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --version "$jdk"
+          done
+          gcc=13
+          if [ "$TARGET_UBUNTU" = 26.04 ]; then gcc=15; fi
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges judge0m-toolchain:ci \
+            /opt/judge0m/bin/python /opt/judge0m/cpp_runtime_smoke.py --catalog /opt/judge0m/runtime_profiles.json --gcc "$gcc"
+  backend-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BUNDLE_GEMFILE: Gemfile.academy
+      RAILS_ENV: test
+      JUDGE0_VERSION: 1.13.1-rinzler.dev.8
+      AUTHN_TOKEN: test-only-api-token
+      AUTHZ_TOKEN: test-only-admin-token
+      SECRET_KEY_BASE: test-only-not-production-012345678901234567890123456789012345678901234567890
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD: local-ci-only
+      POSTGRES_DB: judge0_test
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: "6379"
+      RAILS_MAX_THREADS: "2"
+      RAILS_SERVER_PROCESSES: "1"
+      ENABLE_WAIT_RESULT: "false"
+      ENABLE_CALLBACKS: "false"
+      ALLOW_ENABLE_NETWORK: "false"
+      ENABLE_NETWORK: "false"
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: judge0
+          POSTGRES_PASSWORD: local-ci-only
+          POSTGRES_DB: judge0_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U judge0 -d judge0_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7.2
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: false
+      - run: bundle lock
+      - run: bundle install
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-candidate-lockfile
+          path: Gemfile.academy.lock
+          if-no-files-found: error
+      - run: bundle exec rails db:migrate db:seed
+      - run: bundle exec rails runner tests/academy/backend_contract.rb
+  python-runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+        python: ["3.13.18", "3.14.10"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile pinned Python and run trusted fixtures
+        env:
+          TARGET_UBUNTU: ${{ matrix.ubuntu }}
+          TARGET_PYTHON: ${{ matrix.python }}
+        run: |
+          docker build --platform linux/amd64 --file deploy/academy/Dockerfile.python \
+            --build-arg "UBUNTU_VERSION=$TARGET_UBUNTU" --build-arg "PYTHON_VERSION=$TARGET_PYTHON" \
+            --tag judge0m-python:ci .
+          docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+            judge0m-python:ci python3 /tmp/python_runtime_smoke.py \
+            --python "/usr/local/judge0m/python/$TARGET_PYTHON/bin/python${TARGET_PYTHON%.*}" --version "$TARGET_PYTHON"

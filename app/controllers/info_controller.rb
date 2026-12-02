@@ -1,6 +1,5 @@
 class InfoController < ApplicationController
   @@license ||= File.read("LICENSE")
-  @@isolate ||= `isolate --version`
 
   def system_info
     render json: SystemInfo.sys_info
@@ -15,7 +14,9 @@ class InfoController < ApplicationController
       version: ENV["JUDGE0_VERSION"],
       homepage: ENV["JUDGE0_HOMEPAGE"],
       source_code: ENV["JUDGE0_SOURCE_CODE"],
-      maintainer: ENV["JUDGE0_MAINTAINER"]
+      maintainer: ENV["JUDGE0_MAINTAINER"],
+      host_qa_profiles: (ENV["RINZLER_API_ONLY"] == "1" && ENV["RINZLER_HOST_QA"] == "1" && ENV["JUDGE0_RUNTIME_CATALOG"] == "academy" && ENV["POSTGRES_DB"] == "rinzler_qa") ? (ENV["RINZLER_HOST_QA_JAVA"] == "1" ? (ENV["RINZLER_HOST_QA_CPP"] == "1" ? [1401,1501,1502,1601,1602,1603,1701,1702,1703] : [1401,1501,1502]) : [1401]) : [],
+      host_qa_mode: (ENV["RINZLER_API_ONLY"] == "1" && ENV["RINZLER_HOST_QA"] == "1" && ENV["JUDGE0_RUNTIME_CATALOG"] == "academy" && ENV["POSTGRES_DB"] == "rinzler_qa") ? "fixed-python-1401-v1" : nil
     }
   end
 
@@ -28,7 +29,16 @@ class InfoController < ApplicationController
   end
 
   def isolate
-    render plain: @@isolate
+    begin
+      output = IO.popen(["isolate", "--version"], err: [:child, :out], &:read)
+      if $?.success?
+        render plain: output
+      else
+        render plain: "Isolate unavailable", status: :service_unavailable
+      end
+    rescue Errno::ENOENT, Errno::EACCES
+      render plain: "Isolate unavailable", status: :service_unavailable
+    end
   end
 
   def statistics

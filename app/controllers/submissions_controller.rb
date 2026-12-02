@@ -1,4 +1,8 @@
+require "base64"
+require_relative "../../lib/academy/submission_queue"
+
 class SubmissionsController < ApplicationController
+  before_action :reject_api_only_writes, only: [:create, :batch_create, :destroy]
   before_action :authorize_request, only: [:index, :destroy]
   before_action :check_maintenance, only: [:create, :destroy]
   before_action :check_wait, only: [:create] # Wait in batch_create is not allowed
@@ -56,9 +60,12 @@ class SubmissionsController < ApplicationController
 
   def show
     token = params[:token]
-    render json: Rails.cache.fetch("#{token}", expires_in: Config::SUBMISSION_CACHE_DURATION, race_condition_ttl: 0.1*Config::SUBMISSION_CACHE_DURATION) {
+    submission = if academy_queue?
       Submission.find_by!(token: token)
-    }, base64_encoded: @base64_encoded, fields: @requested_fields
+    else
+      Rails.cache.fetch("#{token}", expires_in: Config::SUBMISSION_CACHE_DURATION, race_condition_ttl: 0.1*Config::SUBMISSION_CACHE_DURATION) { Submission.find_by!(token: token) }
+    end
+    render json: submission, base64_encoded: @base64_encoded, fields: @requested_fields
   rescue Encoding::UndefinedConversionError
     render_conversion_error(:bad_request)
   end
@@ -99,22 +106,22 @@ class SubmissionsController < ApplicationController
     }, status: :bad_request
   end
 
-  def create
-    submission = Submission.new(submission_params(params))
+  rescue_from Academy::SubmissionQueue::Full do
+    render json: { error: "queue is full" }, status: :service_unavailable
+  end
 
-    if submission.save
-      if @wait
-        begin
-          IsolateRunner.perform_now(submission)
-          submission.reload
-          render json: submission, status: :created, base64_encoded: @base64_encoded, fields: @requested_fields
-        rescue Encoding::UndefinedConversionError => e
-          render_conversion_error(:created, submission.token)
-        end
-      else
-        IsolateRunner.perform_later(submission)
-        render json: submission, status: :created, fields: [:token]
-      end
+  def create
+    if host_qa_enabled?
+      submission = host_qa_submission
+      return render json: { error: "Only reviewed QA fixtures are allowed" }, status: :unprocessable_entity unless submission
+    else
+      submission = Submission.new(submission_params(params))
+    end
+
+    saved = academy_queue? ? Academy::SubmissionQueue.admit([submission], limit: host_qa_enabled? ? 4 : Config::MAX_QUEUE_SIZE).first : submission.save
+    if saved
+      IsolateRunner.perform_later(submission) unless academy_queue?
+      render json: submission, status: :created, fields: [:token]
     else
       render json: submission.errors, status: :unprocessable_entity
     end
@@ -141,9 +148,10 @@ class SubmissionsController < ApplicationController
     response = []
     has_valid_submission = false
 
-    submissions.each do |submission|
-      if submission.save
-        IsolateRunner.perform_later(submission)
+    saved = Academy::SubmissionQueue.admit(submissions, limit: Config::MAX_QUEUE_SIZE) if academy_queue?
+    submissions.each_with_index do |submission, index|
+      if academy_queue? ? saved[index] : submission.save
+        IsolateRunner.perform_later(submission) unless academy_queue?
         response << { token: submission.token }
         has_valid_submission = true
       else
@@ -155,6 +163,37 @@ class SubmissionsController < ApplicationController
   end
 
   private
+
+  def host_qa_enabled?
+    ENV["RINZLER_API_ONLY"] == "1" && ENV["RINZLER_HOST_QA"] == "1" && academy_queue? && ENV["POSTGRES_DB"] == "rinzler_qa"
+  end
+
+  def host_qa_submission
+    return unless @base64_encoded
+    ids = ENV["RINZLER_HOST_QA_JAVA"] == "1" ? (ENV["RINZLER_HOST_QA_CPP"] == "1" ? [1401,1501,1502,1601,1602,1603,1701,1702,1703] : [1401,1501,1502]) : [1401]
+    id = ids.find { |value| value.to_s == params[:language_id].to_s }
+    return unless id && params[:source_code].is_a?(String) && params[:stdin].is_a?(String)
+    return if params[:source_code].bytesize > 1024 || params[:stdin].bytesize > 64
+    profile = JSON.parse(File.read(Rails.root.join("config/academy/host_qa_fixtures.json"))).find { |p| p.fetch("id") == id }
+    return unless profile && Base64.strict_decode64(params[:source_code]) == profile.fetch("source")
+    input = Base64.strict_decode64(params[:stdin])
+    pair = profile.fetch("cases").find { |p| p.fetch("input") == input }
+    return unless pair
+    compiled = id != 1401
+    Submission.new(language_id: id, source_code: profile.fetch("source"), stdin: input, expected_output: pair.fetch("output"),
+      number_of_runs: 1, cpu_time_limit: compiled ? 8 : 2, wall_time_limit: compiled ? 15 : 5,
+      memory_limit: compiled ? 393216 : 131072, stack_limit: 8192,
+      max_processes_and_or_threads: compiled ? 48 : 1, max_file_size: compiled ? 2048 : 128, enable_network: false)
+  rescue ArgumentError
+    nil
+  end
+
+  def reject_api_only_writes
+    return if action_name == "create" && host_qa_enabled?
+    if ENV["RINZLER_API_ONLY"] == "1" || ENV["RINZLER_HOST_QA"] == "1"
+      render json: { error: "API-only QA: execution disabled" }, status: :service_unavailable
+    end
+  end
 
   def submission_params(params)
     submission_params = params.permit(
@@ -193,7 +232,7 @@ class SubmissionsController < ApplicationController
 
   def check_wait
     @wait = params[:wait] == "true"
-    if @wait && !Config::ENABLE_WAIT_RESULT
+    if @wait
       render json: { error: "wait not allowed" }, status: :bad_request
     end
   end
@@ -204,7 +243,12 @@ class SubmissionsController < ApplicationController
     end
   end
 
+  def academy_queue?
+    ENV.fetch("JUDGE0_RUNTIME_CATALOG", "legacy") == "academy"
+  end
+
   def check_queue_size
+    return if academy_queue?
     number_of_submissions = params[:submissions].try(:size).presence || 1
     if Resque.size(ENV["JUDGE0_VERSION"]) + number_of_submissions > Config::MAX_QUEUE_SIZE
       render json: { error: "queue is full" }, status: :service_unavailable

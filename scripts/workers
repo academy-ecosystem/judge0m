@@ -4,7 +4,9 @@
 # Usage: ./scripts/workers
 #
 source ./scripts/load-config
-export | sudo tee /api/environment
+# Legacy cron reads this file. Keep it root-only and never print secrets.
+sudo install -m 0600 /dev/null /api/environment || exit 1
+export | sudo tee /api/environment >/dev/null || exit 1
 
 run_resque=1
 resque_pid=0

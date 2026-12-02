@@ -1,0 +1,7 @@
+# Compile Once — Run Many: fixed Host QA, native candidate
+
+Scope: eight compiled profiles, two reviewed cases each. Python remains interpreted. No API contract or worker queue changes in this first native step.
+
+The executor compiles once in box 0, captures only Main.class or main (bounded size, regular file, no symlinks, single hard link, expected magic), cleans the compile box, then copies the in-memory artifact into a new box for each case. Each execution retains the reviewed Isolate limits, separate metadata and cleanup. No persistent cross-job cache, no arbitrary code, no input-controlled paths, toolchains or options. Root-owned fixture catalog only. Operator benchmark compares existing per-case compilation with the new executor under the same lock, same host, same fixed fixtures. Stop existing native worker only for the benchmark, restore it afterwards; never force-clean a pre-existing sandbox. CI fake-Isolate tests cover orchestration, all eight profiles, stale-box protection, symlink/size rejection and failure cleanup. Actual native isolation and timing require VPS testing.
+
+Next: versioned authenticated fixed-pair API, atomic durable admission and group result handling, Grid client capability check and fallback for old backend. Existing /submissions single-run remains unchanged. Do not expose arbitrary program admission. API-level and mixed-load acceptance remain pending.

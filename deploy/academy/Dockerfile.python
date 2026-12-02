@@ -1,0 +1,18 @@
+# Trusted build/probe only. No student code, Isolate or privileged execution.
+ARG UBUNTU_VERSION=26.04
+FROM ubuntu:${UBUNTU_VERSION} AS python-build
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl xz-utils build-essential pkg-config python3 \
+    libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev \
+    libffi-dev liblzma-dev libncurses-dev libgdbm-dev libzstd-dev uuid-dev \
+    && rm -rf /var/lib/apt/lists/*
+COPY config/academy/runtime_profiles.json /tmp/runtime_profiles.json
+COPY deploy/academy/build-python.sh /tmp/build-python.sh
+COPY tests/academy/python_runtime_smoke.py /tmp/python_runtime_smoke.py
+ARG PYTHON_VERSION
+ARG BUILD_JOBS=2
+RUN bash /tmp/build-python.sh "$PYTHON_VERSION" /tmp/runtime_profiles.json "$BUILD_JOBS"
+RUN useradd --system --create-home --uid 10001 toolcheck
+USER toolcheck
+RUN python3 /tmp/python_runtime_smoke.py --python "/usr/local/judge0m/python/$PYTHON_VERSION/bin/python${PYTHON_VERSION%.*}" --version "$PYTHON_VERSION"
