@@ -3,6 +3,8 @@ require_relative "../../lib/academy/runtime_catalog"
 require_relative "../../lib/academy/submission_queue"
 require_relative "../../lib/academy/sandbox_files"
 require_relative "../../lib/academy/sandbox_layout"
+require "tmpdir"
+require "fileutils"
 
 class IsolateJob < ApplicationJob
   queue_as ENV["JUDGE0_VERSION"].to_sym
@@ -101,7 +103,15 @@ class IsolateJob < ApplicationJob
     @cgroups = "--cg"
     @slot.mark_dirty!
     @sandbox_initialized = false
-    init_output = `isolate #{cgroups} -b #{box_id} --init`
+    if academy_mode?
+      expected_box = Academy::SandboxLayout.expected_box(ENV.fetch("JUDGE0_BOX_ROOT"), box_id)
+      raise "Existing sandbox requires operator review." if File.exist?(expected_box) || File.symlink?(expected_box)
+      # Isolate creates the box parent as root. The child-only umask makes the
+      # parent traversable; Isolate creates box/ mode 0700 owned by this worker.
+      init_output = IO.popen(["/bin/sh", "-c", 'umask 022; exec isolate --cg -b "$1" --init', "sh", box_id.to_s], &:read)
+    else
+      init_output = `isolate #{cgroups} -b #{box_id} --init`
+    end
     init_status = $?
     raise "Sandbox #{box_id} initialization failed." unless init_status.success?
 
@@ -111,20 +121,22 @@ class IsolateJob < ApplicationJob
     unless candidate.match?(%r{\A/[a-zA-Z0-9_./-]+\z}) &&
            File.expand_path(candidate) == candidate &&
            File.basename(candidate) == box_id.to_s &&
+           (!academy_mode? || candidate == expected_box) &&
            File.directory?(File.join(candidate, "box"))
       raise "Sandbox #{box_id} returned an invalid work directory."
     end
     @workdir = candidate
     @boxdir = workdir + "/box"
-    @tmpdir = workdir + "/tmp"
+    @sandbox_initialized = true
+    @tmpdir = academy_mode? ? Dir.mktmpdir("rinzler-job-", "/tmp") : workdir + "/tmp"
     @source_file = boxdir + "/" + submission.language.source_file.to_s
-    @stdin_file = workdir + "/" + STDIN_FILE_NAME
-    @stdout_file = workdir + "/" + STDOUT_FILE_NAME
-    @stderr_file = workdir + "/" + STDERR_FILE_NAME
-    @metadata_file = workdir + "/" + METADATA_FILE_NAME
+    control_dir = academy_mode? ? tmpdir : workdir
+    @stdin_file = control_dir + "/" + STDIN_FILE_NAME
+    @stdout_file = control_dir + "/" + STDOUT_FILE_NAME
+    @stderr_file = control_dir + "/" + STDERR_FILE_NAME
+    @metadata_file = control_dir + "/" + METADATA_FILE_NAME
     @additional_files_archive_file = boxdir + "/" + ADDITIONAL_FILES_ARCHIVE_FILE_NAME
 
-    @sandbox_initialized = true
     [stdin_file, stdout_file, stderr_file, metadata_file].each do |f|
       initialize_file(f)
     end
@@ -213,7 +225,7 @@ class IsolateJob < ApplicationJob
       File.chmod(0o644, compile_script) if academy_mode?
     end
 
-    compile_output_file = workdir + "/" + "compile_output.txt"
+    compile_output_file = (academy_mode? ? tmpdir : workdir) + "/" + "compile_output.txt"
     initialize_file(compile_output_file)
 
     command = "isolate #{cgroups} \
@@ -385,6 +397,10 @@ class IsolateJob < ApplicationJob
     cleanup_status = $?
     if cleanup_status.success? && !Dir.exist?(workdir)
       @sandbox_initialized = false
+      if academy_mode? && @tmpdir && File.directory?(@tmpdir)
+        FileUtils.remove_entry_secure(@tmpdir)
+        @tmpdir = nil
+      end
       @slot.mark_clean!
     elsif raise_exception
       raise "Cleanup of sandbox #{box_id} failed."
