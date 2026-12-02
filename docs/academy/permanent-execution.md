@@ -70,3 +70,10 @@ The token file must be owned by the operator and mode 0600. The sample path is a
 5. Test isolation, crash recovery, concurrency and realistic load independently; record the exact revision and server conditions. Afterwards integrate the Trainer and test end-to-end before migrating users.
 
 The functional acceptance harness is an implementation aid. Its success is neither a production-readiness claim nor approval to execute arbitrary programs.
+
+## Hosted VM execution evidence (2026-12-02)
+
+- Closed-admission Rails API, PostgreSQL and Redis: [46959173692](https://github.com/academy-ecosystem/rinzler/actions/runs/46959173692), PASS.
+- Native worker, pinned Isolate 2.7 and one C++ fixture: [46961446126](https://github.com/academy-ecosystem/rinzler/actions/runs/46961446126), PASS.
+- Native worker, seven trusted cases across Python 3.14.10, Java 21 and GCC 13, including compilation failure, timeout and wrong answer: [46962692284](https://github.com/academy-ecosystem/rinzler/actions/runs/46962692284), PASS. All used a single disposable hosted VM, no API admission, clean slot and drained queue.
+- Integrated acceptance candidate: after the seven database fixtures, the same ephemeral VM starts the actual API bound to 127.0.0.1:2359 with a fresh private token and explicitly enabled admission only for the API process. The existing controlled-program acceptance harness runs nine assertions (eight submissions and authentication); the API is then stopped, the port is checked closed, submission count and queue are verified, and the worker is stopped with slot cleanup checks. This candidate uses no production credentials, external listener, self-hosted runner or student submissions. Results pending. Hosted CI does not certify target-host isolation, privilege boundaries, recovery or production capacity.
