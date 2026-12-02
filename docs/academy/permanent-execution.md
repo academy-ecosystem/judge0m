@@ -21,13 +21,15 @@ These are proposed settings for a reviewed isolated AMD64 Ubuntu VM, not deploye
 | API | 127.0.0.1:2359; separate unprivileged service identity |
 | Worker | one dedicated unprivileged worker; exclusive Isolate box root and private persistent slot directory |
 | Database | new PostgreSQL database rinzler_acceptance, dedicated login rinzler_acceptance |
-| Redis | separate authenticated instance on the reviewed target; not the existing QA Redis |
+| Redis | separate authenticated loopback instance on port 6381; not the existing QA Redis |
 | Initial profiles | 1401 (Python 3.14), 1501 (Java 21), 1701 (GCC 13 / C++17); verify exact binaries before seed |
 | Admission | RINZLER_USER_CODE_ENABLED=0 initially; controlled programs only after host review |
-| Queue | MAX_QUEUE_SIZE=4; one worker; review CPU, wall, memory, process and output limits against acceptance harness |
+| Queue | MAX_QUEUE_SIZE=4; one worker; JUDGE0_BOX_COUNT=1; review CPU, wall, memory, process and output limits against acceptance harness |
 | Runtime | RINZLER_VM_TEST_ONLY=1, JUDGE0_RUNTIME_CATALOG=academy; API and worker use the same reviewed revision and resolved lockfile |
 
 Before deployment: verify the reviewed lockfile from the successful CI artifact, OS/runtime paths, separate service identities and credentials, exclusive Isolate pool, database ownership, available memory/disk and unused loopback port. Provision and migrate only the new database. Explicitly verify that the API rejects submissions while admission is closed. Review worker privilege boundaries before starting it. Record exact configuration and service logs without secrets. Do not install or start anything on the existing QA host automatically.
+
+The configuration-only regression tests are run in CI with `python3 deploy/academy/acceptance-preflight.py --self-test`. On the dedicated VM, load the private operator-reviewed environment, keep `RINZLER_USER_CODE_ENABLED=0`, and invoke `python3 deploy/academy/acceptance-preflight.py` as the dedicated non-root worker. The script checks required settings, credential shape and separation, directory ownership, executable paths and lockfile presence without changing state or starting services. It does not validate credential entropy, actual database/Redis identity, open ports, lockfile provenance, exclusive Isolate ownership or isolation; those remain explicit operator checks. The lockfile artifact from CI run 46955130421 (artifact 15646815279) is available for review; do not assume it is approved or installed.
 
 After the independent host isolation review, the operator may enable controlled acceptance on the separate instance and run:
 
