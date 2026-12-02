@@ -36,6 +36,7 @@ jobs:
           ruby -c app/jobs/isolate_job.rb
           ruby tests/academy/sandbox_slots_test.rb
           ruby tests/academy/sandbox_files_test.rb
+          ruby tests/academy/sandbox_layout_test.rb
           ruby tests/academy/api_auth_test.rb
           ruby tests/academy/runtime_catalog_test.rb
           ruby tests/academy/submission_queue_test.rb

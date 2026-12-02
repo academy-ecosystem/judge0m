@@ -105,6 +105,10 @@ def main():
         if result['status']['id'] != 3 or result.get('exit_code') != 0 or decode(result, 'stdout') != '42\n':
             raise RuntimeError(f'{name}: incorrect output or status')
         print(f'PASS: {name} submitted program', flush=True)
+    result = client.submit(1401, "import os\nprint(os.path.exists('/etc/shadow'))\n")
+    if result['status']['id'] != 3 or decode(result, 'stdout') != 'False\n':
+        raise RuntimeError('sandbox /etc/shadow visibility check failed')
+    print('PASS: /etc/shadow unavailable', flush=True)
     result = client.submit(1701, 'int main( { this is invalid; }')
     if result['status']['id'] != 6:
         raise RuntimeError('C++ compilation error did not return status 6')
@@ -113,7 +117,7 @@ def main():
     if result['status']['id'] != 5:
         raise RuntimeError('Python time limit did not return status 5')
     print('PASS: Python time limit', flush=True)
-    print('RINZLER USER CODE FUNCTIONAL ACCEPTANCE: 6/6 PASS', flush=True)
+    print('RINZLER USER CODE FUNCTIONAL ACCEPTANCE: 7/7 PASS', flush=True)
 
 
 if __name__ == '__main__':

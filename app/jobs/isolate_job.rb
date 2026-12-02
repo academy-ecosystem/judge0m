@@ -2,6 +2,7 @@ require_relative "../../lib/academy/sandbox_slots"
 require_relative "../../lib/academy/runtime_catalog"
 require_relative "../../lib/academy/submission_queue"
 require_relative "../../lib/academy/sandbox_files"
+require_relative "../../lib/academy/sandbox_layout"
 
 class IsolateJob < ApplicationJob
   queue_as ENV["JUDGE0_VERSION"].to_sym
@@ -141,6 +142,11 @@ class IsolateJob < ApplicationJob
     ENV.fetch("JUDGE0_RUNTIME_CATALOG", "legacy") == "academy"
   end
 
+  def sandbox_etc_mount
+    return "-d /etc:noexec" unless academy_mode?
+    Academy::SandboxLayout.java_etc_option(submission.language_id)
+  end
+
   def initialize_file(file)
     if academy_mode?
       Academy::SandboxFiles.create(file)
@@ -226,7 +232,7 @@ class IsolateJob < ApplicationJob
     -E HOME=/tmp \
     -E PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\" \
     -E LANG -E LANGUAGE -E LC_ALL -E JUDGE0_HOMEPAGE -E JUDGE0_SOURCE_CODE -E JUDGE0_MAINTAINER -E JUDGE0_VERSION \
-    -d /etc:noexec \
+    #{sandbox_etc_mount} \
     --run \
     -- /bin/bash $(basename #{compile_script}) > #{compile_output_file} \
     "
@@ -312,7 +318,7 @@ class IsolateJob < ApplicationJob
     -E HOME=/tmp \
     -E PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\" \
     -E LANG -E LANGUAGE -E LC_ALL -E JUDGE0_HOMEPAGE -E JUDGE0_SOURCE_CODE -E JUDGE0_MAINTAINER -E JUDGE0_VERSION \
-    -d /etc:noexec \
+    #{sandbox_etc_mount} \
     --run \
     -- /bin/bash $(basename #{run_script}) \
     < #{stdin_file} > #{stdout_file} 2> #{stderr_file} \
