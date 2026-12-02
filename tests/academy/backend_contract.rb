@@ -163,6 +163,10 @@ begin
     ENV['RINZLER_HOST_QA_GROUPS'] = '1'
     session.post('/academy/v1/qa/groups', params: { language_id: 1501 }, as: :json)
     expect_status(session, 401, 'group API requires authentication')
+    session.get('/academy/v1/qa/groups/capabilities', headers: headers)
+    expect_status(session, 200, 'group capability marker')
+    capabilities = JSON.parse(session.response.body)
+    raise 'incorrect group capability' unless capabilities['mode'] == 'fixed-pair-v1' && capabilities['language_ids'] == [1501]
     session.post('/academy/v1/qa/groups', headers: headers, params: { language_id: 1501, source_code: 'untrusted' }, as: :json)
     expect_status(session, 422, 'group API rejects submitted code')
     session.post('/academy/v1/qa/groups', headers: headers, params: { language_id: 1401 }, as: :json)

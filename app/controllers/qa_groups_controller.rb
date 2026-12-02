@@ -13,6 +13,10 @@ class QaGroupsController < ApplicationController
     render json: { error: 'queue is full' }, status: :service_unavailable
   end
 
+  def capabilities
+    render json: { mode: 'fixed-pair-v1', language_ids: Academy::QaGroup::COMPILED_IDS & Language.pluck(:id) }
+  end
+
   def create
     allowed = %w[controller action language_id format]
     return render json: { error: 'only language_id is accepted' }, status: :unprocessable_entity if (params.keys - allowed).any?

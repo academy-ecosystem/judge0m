@@ -1,6 +1,7 @@
 Rails.application.routes.draw do
   root 'home#index'
 
+  get 'academy/v1/qa/groups/capabilities', to: 'qa_groups#capabilities'
   post 'academy/v1/qa/groups', to: 'qa_groups#create'
   get 'academy/v1/qa/groups/:token', to: 'qa_groups#show'
 
