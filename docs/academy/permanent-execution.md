@@ -12,12 +12,40 @@ This document records the transition from the existing fixed-fixture Host QA ser
 - An executable group API currently handles only two fixed reviewed cases. It is not a general-purpose compile-once API for user programs.
 - The existing QA API container and worker are linked to an existing database and Trainer service. Preserve them and their configuration during any cutover. Use a distinct database and service credentials for a new persistent installation; plan migration and rollback before switching clients.
 
+## Proposed dedicated acceptance topology
+
+These are proposed settings for a reviewed isolated AMD64 Ubuntu VM, not deployed infrastructure. The existing VPS QA service and its Trainer connection must remain untouched. Do not copy its secrets, database, Redis instance or Isolate pool.
+
+| Component | Candidate configuration |
+| --- | --- |
+| API | 127.0.0.1:2359; separate unprivileged service identity |
+| Worker | one dedicated unprivileged worker; exclusive Isolate box root and private persistent slot directory |
+| Database | new PostgreSQL database rinzler_acceptance, dedicated login rinzler_acceptance |
+| Redis | separate authenticated instance on the reviewed target; not the existing QA Redis |
+| Initial profiles | 1401 (Python 3.14), 1501 (Java 21), 1701 (GCC 13 / C++17); verify exact binaries before seed |
+| Admission | RINZLER_USER_CODE_ENABLED=0 initially; controlled programs only after host review |
+| Queue | MAX_QUEUE_SIZE=4; one worker; review CPU, wall, memory, process and output limits against acceptance harness |
+| Runtime | RINZLER_VM_TEST_ONLY=1, JUDGE0_RUNTIME_CATALOG=academy; API and worker use the same reviewed revision and resolved lockfile |
+
+Before deployment: verify the reviewed lockfile from the successful CI artifact, OS/runtime paths, separate service identities and credentials, exclusive Isolate pool, database ownership, available memory/disk and unused loopback port. Provision and migrate only the new database. Explicitly verify that the API rejects submissions while admission is closed. Review worker privilege boundaries before starting it. Record exact configuration and service logs without secrets. Do not install or start anything on the existing QA host automatically.
+
+After the independent host isolation review, the operator may enable controlled acceptance on the separate instance and run:
+
+```bash
+RINZLER_EXECUTION_ACCEPTANCE=controlled-programs \
+RINZLER_ACCEPTANCE_URL=http://127.0.0.1:2359 \
+RINZLER_ACCEPTANCE_TOKEN_FILE=/absolute/private/acceptance.token \
+python3 tests/academy/user_code_acceptance.py
+```
+
+The token file must be owned by the operator and mode 0600. The sample path is a placeholder. Close admission after testing, stop the acceptance worker gracefully, inspect queue and sandbox state, and retain evidence. Do not switch Trainer traffic or enable student access until independent isolation, recovery and load acceptance have passed. Rollback affects the new instance only.
+
 ## Acceptance sequence
 
 1. Specify the service topology, exact runtime paths, persistent storage, credentials, restart policies, and operational resource budget. Provision a separate database and explicit loopback-only API. Preserve the existing working deployment.
 2. Implement and review the worker's privilege boundary and its filesystem, process, and cgroup lifecycle. Review Isolate namespaces, mounts, network isolation, file and output bounds, cleanup, child processes, and recovery after interruption on the actual host. A successful functional smoke test alone is not proof of isolation.
 3. Enable one worker with explicit queue and resource limits. Confirm that malformed requests, disabled options and overloads fail closed, and that failures leave no stale sandbox or inaccessible job. Test recovery without changing existing jobs or student data.
-4. Run `tests/academy/user_code_acceptance.py` against the designated instance: authenticated program submission for Python 3.14, Java 21 and GCC 13 C++, compilation failure and timeout. This submits real code and must run only on a reviewed target with `RINZLER_EXECUTION_ACCEPTANCE=controlled-programs` and a private token file. The default endpoint is `http://127.0.0.1:2358`; configure the actual designated loopback endpoint explicitly.
+4. Run `tests/academy/user_code_acceptance.py` against the designated instance: authenticated program submission for Python 3.14, Java 21 and GCC 13 C++, compilation failure and timeout. This submits real code and must run only on a reviewed target with `RINZLER_EXECUTION_ACCEPTANCE=controlled-programs` and a private token file. The acceptance harness now requires the explicitly configured endpoint `http://127.0.0.1:2359` and an explicitly configured private, operator-owned regular token file outside the existing Host QA directory. Port 2358 is reserved for existing QA.
 5. Test isolation, crash recovery, concurrency and realistic load independently; record the exact revision and server conditions. Afterwards integrate the Trainer and test end-to-end before migrating users.
 
 The functional acceptance harness is an implementation aid. Its success is neither a production-readiness claim nor approval to execute arbitrary programs.
