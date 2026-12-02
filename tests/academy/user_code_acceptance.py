@@ -7,6 +7,7 @@ The test does not certify isolation or authorize arbitrary student workloads.
 import base64
 import json
 import os
+import stat
 import time
 import urllib.error
 import urllib.request
@@ -88,11 +89,34 @@ def decode(result, field):
         raise RuntimeError(f'invalid {field}') from error
 
 
+def acceptance_client(env):
+    # The existing fixed-fixture QA instance occupies port 2358.
+    # Require explicit selection of the separate acceptance instance.
+    if env.get('RINZLER_ACCEPTANCE_URL') != 'http://127.0.0.1:2359':
+        raise ValueError('explicit acceptance URL http://127.0.0.1:2359 required')
+    token_name = env.get('RINZLER_ACCEPTANCE_TOKEN_FILE')
+    if not token_name:
+        raise ValueError('explicit acceptance token file required')
+    token_path = Path(token_name)
+    if not token_path.is_absolute() or token_path.resolve() != token_path:
+        raise ValueError('absolute, non-symlink token path required')
+    if token_path.is_relative_to(Path('/opt/rinzler-qa-live')):
+        raise ValueError('existing Host QA credentials must not be used')
+    fd = os.open(token_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as token_file:
+        info = os.fstat(token_file.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise ValueError('token file must be regular, private and operator-owned')
+        raw = token_file.read(4097)
+        if len(raw) > 4096:
+            raise ValueError('token file too large')
+    return Client(env['RINZLER_ACCEPTANCE_URL'], raw.decode('utf-8').strip())
+
+
 def main():
     if os.environ.get('RINZLER_EXECUTION_ACCEPTANCE') != 'controlled-programs':
         raise SystemExit('Set RINZLER_EXECUTION_ACCEPTANCE=controlled-programs for this explicit code execution test')
-    token_path = Path(os.environ.get('RINZLER_ACCEPTANCE_TOKEN_FILE', '/opt/rinzler-qa-live/api.token'))
-    client = Client(os.environ.get('RINZLER_ACCEPTANCE_URL', 'http://127.0.0.1:2358'), token_path.read_text().strip())
+    client = acceptance_client(os.environ)
     status, _ = client.request('GET', '/languages', authenticated=False)
     if status != 401:
         raise RuntimeError(f'authentication check failed: HTTP {status}')
