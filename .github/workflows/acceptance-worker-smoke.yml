@@ -1,0 +1,156 @@
+name: Rinzler native worker trusted smoke
+
+on:
+  push:
+    branches:
+      - dev/permanent-execution-acceptance
+    paths:
+      - '.github/workflows/acceptance-worker-smoke.yml'
+      - 'deploy/academy/run-worker.sh'
+      - 'app/jobs/isolate_job.rb'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rinzler-native-worker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trusted-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BUNDLE_GEMFILE: Gemfile.academy
+      RAILS_ENV: production
+      RINZLER_VM_TEST_ONLY: "1"
+      RINZLER_USER_CODE_ENABLED: "0"
+      RINZLER_API_ONLY: "0"
+      RINZLER_HOST_QA: "0"
+      JUDGE0_RUNTIME_CATALOG: academy
+      JUDGE0_ENABLED_LANGUAGE_IDS: "1401,1501,1701"
+      JUDGE0_VERSION: 1.13.1-rinzler.dev.8
+      AUTHN_TOKEN: disposable-ci-api-token-not-for-production
+      AUTHZ_TOKEN: disposable-ci-admin-token-not-for-production
+      SECRET_KEY_BASE: disposable-ci-only-012345678901234567890123456789012345678901234567890
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: rinzler_acceptance
+      POSTGRES_PASSWORD: disposable-ci-postgres-password-not-for-production
+      POSTGRES_DB: rinzler_acceptance
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: "6381"
+      REDIS_PASSWORD: disposable-ci-redis-password-not-for-production
+      PORT: "2359"
+      JUDGE0_BOX_COUNT: "1"
+      JUDGE0_BOX_ROOT: /var/local/lib/isolate
+      ISOLATE_REF: 8f185bb37f3f23e29b33b0c7727c91c13429abe3
+      MAX_CPU_TIME_LIMIT: "8"
+      MAX_WALL_TIME_LIMIT: "15"
+      MAX_MEMORY_LIMIT: "393216"
+      MAX_MAX_PROCESSES_AND_OR_THREADS: "48"
+      MAX_MAX_FILE_SIZE: "2048"
+      MAX_NUMBER_OF_RUNS: "1"
+      RAILS_MAX_THREADS: "2"
+      RAILS_SERVER_PROCESSES: "1"
+      MAX_QUEUE_SIZE: "4"
+      ENABLE_BATCHED_SUBMISSIONS: "false"
+      ENABLE_SUBMISSION_DELETE: "false"
+      ENABLE_WAIT_RESULT: "false"
+      ENABLE_CALLBACKS: "false"
+      ALLOW_ENABLE_NETWORK: "false"
+      ENABLE_NETWORK: "false"
+      ENABLE_ADDITIONAL_FILES: "false"
+      ENABLE_COMPILER_OPTIONS: "false"
+      ENABLE_COMMAND_LINE_ARGUMENTS: "false"
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: rinzler_acceptance
+          POSTGRES_PASSWORD: disposable-ci-postgres-password-not-for-production
+          POSTGRES_DB: rinzler_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rinzler_acceptance -d rinzler_acceptance"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: false
+      - run: bundle lock
+      - run: bundle install
+      - name: Build pinned Isolate on disposable GitHub VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libcap-dev libseccomp-dev libsystemd-dev g++-13
+          source_dir="$RUNNER_TEMP/isolate-src"
+          git init "$source_dir"
+          git -C "$source_dir" remote add origin https://github.com/ioi/isolate.git
+          git -C "$source_dir" fetch --depth=1 origin "$ISOLATE_REF"
+          git -C "$source_dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$source_dir" rev-parse HEAD)" = "$ISOLATE_REF"
+          grep -Eq '^VERSION=2\.7$' "$source_dir/Makefile"
+          make -C "$source_dir" -j2 isolate isolate-cg-keeper
+          if ! id isolate >/dev/null 2>&1; then
+            sudo useradd --no-create-home --shell /usr/sbin/nologin isolate
+          fi
+          sudo make -C "$source_dir" install
+          sudo systemctl daemon-reload
+          sudo systemctl start isolate.service
+          isolate --version
+          isolate --check-config
+          bash deploy/academy/check-host.sh
+      - name: Native worker with closed API admission and one trusted database fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export JUDGE0_SLOT_DIR="$RUNNER_TEMP/rinzler-slots"
+          mkdir -m 700 "$JUDGE0_SLOT_DIR"
+          worker_pid=
+          cleanup() {
+            if [[ -n "$worker_pid" ]]; then kill -TERM "$worker_pid" 2>/dev/null || true; wait "$worker_pid" 2>/dev/null || true; fi
+            docker rm -f rinzler-worker-ci-redis >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d --name rinzler-worker-ci-redis -p 127.0.0.1:6381:6379 redis:7.2 redis-server --requirepass "$REDIS_PASSWORD" >/dev/null
+          for i in {1..30}; do
+            if docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" rinzler-worker-ci-redis redis-cli ping | grep -qx PONG; then break; fi
+            sleep 1
+          done
+          docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" rinzler-worker-ci-redis redis-cli ping | grep -qx PONG
+          bundle exec rails db:migrate db:seed
+          bundle exec rails runner 'abort "nonempty acceptance DB" unless Submission.unscoped.count.zero?'
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-worker.log" 2>&1 &
+          worker_pid=$!
+          # The API admission flag remains zero. No HTTP listener is started.
+          # Only this repository-controlled source is inserted directly in the disposable DB.
+          bundle exec rails runner tests/academy/native_worker_smoke.rb
+          kill -0 "$worker_pid"
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test -f "$JUDGE0_SLOT_DIR/0.lock"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          echo 'PASS: worker shutdown and clean sandbox slot'
+          echo 'RINZLER NATIVE WORKER TRUSTED SMOKE: PASS'
+      - name: Upload disposable worker log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-worker-ci-log
+          path: ${{ runner.temp }}/rinzler-worker.log
+          if-no-files-found: ignore
