@@ -100,4 +100,17 @@ class RuntimeCatalogTest < Minitest::Test
       end
     end
   end
+  def test_vps_layout_is_fixed_and_default_is_unchanged
+    host = Catalog.load_profiles(layout: "vps-ubuntu24")
+    system = Catalog.load_profiles(layout: "system")
+    [1601, 1602, 1603].each do |id|
+      actual = host.find { |profile| profile.fetch("id") == id }.fetch("compile_cmd")
+      assert_match %r{\A/usr/local/judge0m/gcc/15\.3\.0/bin/g\+\+ -B/usr/bin/ }, actual
+      assert_includes actual, "-static-libstdc++ -static-libgcc"
+      assert_match %r{\A/usr/bin/g\+\+-15 }, system.find { |profile| profile.fetch("id") == id }.fetch("compile_cmd")
+    end
+    assert_equal system.find { |p| p["id"] == 1701 }, host.find { |p| p["id"] == 1701 }
+    assert_raises(ArgumentError) { Catalog.load_profiles(layout: "/tmp/custom-compiler") }
+  end
+
 end

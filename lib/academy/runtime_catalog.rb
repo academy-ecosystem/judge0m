@@ -9,7 +9,11 @@ module Academy
     PATH = File.expand_path("../../config/academy/runtime_profiles.json", __dir__)
     PROFILE_IDS = (1300..1999).freeze
 
-    def load_profiles(path: PATH)
+    # Layout is operator-selected and never comes from a submission. Each
+    # choice resolves to fixed reviewed paths; arbitrary command overrides
+    # are not permitted.
+    def load_profiles(path: PATH, layout: ENV.fetch("RINZLER_TOOLCHAIN_LAYOUT", "system"))
+      raise ArgumentError, "unsupported runtime toolchain layout" unless %w[system vps-ubuntu24].include?(layout)
       document = JSON.parse(File.read(path))
       raise ArgumentError, "unsupported runtime catalog schema" unless document.fetch("schema_version") == 1
       profiles = document.fetch("profiles")
@@ -22,6 +26,13 @@ module Academy
         when "java" then validate_java!(profile)
         when "cpp" then validate_cpp!(profile)
         else raise ArgumentError, "unsupported runtime family"
+        end
+      end
+      if layout == "vps-ubuntu24"
+        profiles.each do |profile|
+          next unless profile.fetch("family") == "cpp" && profile.fetch("version") == "15"
+          standard = profile.fetch("standard")
+          profile["compile_cmd"] = "/usr/local/judge0m/gcc/15.3.0/bin/g++ -B/usr/bin/ -std=#{standard} -O2 -Wall -Wextra -pedantic-errors -finput-charset=UTF-8 -fexec-charset=UTF-8 -static-libstdc++ -static-libgcc %s main.cpp -o main"
         end
       end
       profiles

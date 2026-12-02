@@ -1,6 +1,7 @@
 require_relative "../../lib/academy/sandbox_slots"
 require_relative "../../lib/academy/runtime_catalog"
 require_relative "../../lib/academy/submission_queue"
+require_relative "../../lib/academy/sandbox_files"
 
 class IsolateJob < ApplicationJob
   queue_as ENV["JUDGE0_VERSION"].to_sym
@@ -127,14 +128,25 @@ class IsolateJob < ApplicationJob
       initialize_file(f)
     end
 
-    File.open(source_file, "wb") { |f| f.write(submission.source_code) } unless submission.is_project
+    unless submission.is_project
+      File.open(source_file, "wb") { |f| f.write(submission.source_code) }
+      File.chmod(0o644, source_file) if academy_mode?
+    end
     File.open(stdin_file, "wb") { |f| f.write(submission.stdin) }
 
     extract_archive
   end
 
+  def academy_mode?
+    ENV.fetch("JUDGE0_RUNTIME_CATALOG", "legacy") == "academy"
+  end
+
   def initialize_file(file)
-    `sudo touch #{file} && sudo chown $(whoami): #{file}`
+    if academy_mode?
+      Academy::SandboxFiles.create(file)
+    else
+      `sudo touch #{file} && sudo chown $(whoami): #{file}`
+    end
   end
 
   def extract_archive
@@ -192,6 +204,7 @@ class IsolateJob < ApplicationJob
       # gsub can be skipped if compile script is used, but is kept for additional security.
       compiler_options = submission.compiler_options.to_s.strip.encode("UTF-8", invalid: :replace).gsub(/[$&;<>|`]/, "")
       File.open(compile_script, "w") { |f| f.write("#{submission.language.compile_cmd % compiler_options}") }
+      File.chmod(0o644, compile_script) if academy_mode?
     end
 
     compile_output_file = workdir + "/" + "compile_output.txt"
@@ -237,7 +250,11 @@ class IsolateJob < ApplicationJob
     files_to_remove = [compile_output_file]
     files_to_remove << compile_script unless submission.is_project
     files_to_remove.each do |f|
-      `sudo rm -rf #{f}`
+      if academy_mode?
+        Academy::SandboxFiles.remove(f)
+      else
+        `sudo rm -rf #{f}`
+      end
     end
 
     return :success if process_status.success?
@@ -276,6 +293,7 @@ class IsolateJob < ApplicationJob
       # gsub is mandatory!
       command_line_arguments = submission.command_line_arguments.to_s.strip.encode("UTF-8", invalid: :replace).gsub(/[$&;<>|`]/, "")
       File.open(run_script, "w") { |f| f.write("#{submission.language.run_cmd} #{command_line_arguments}")}
+      File.chmod(0o644, run_script) if academy_mode?
     end
 
     command = "isolate #{cgroups} \
@@ -307,7 +325,9 @@ class IsolateJob < ApplicationJob
     `#{command}`
     @run_status = $?
 
-    `sudo rm #{run_script}` unless submission.is_project
+    unless submission.is_project
+      academy_mode? ? Academy::SandboxFiles.remove(run_script) : `sudo rm #{run_script}`
+    end
   end
 
   def verify
@@ -366,8 +386,12 @@ class IsolateJob < ApplicationJob
   end
 
   def reset_metadata_file
-    `sudo rm -rf #{metadata_file}`
-    initialize_file(metadata_file)
+    if academy_mode?
+      Academy::SandboxFiles.clear(metadata_file)
+    else
+      `sudo rm -rf #{metadata_file}`
+      initialize_file(metadata_file)
+    end
   end
 
   def call_callback
