@@ -31,6 +31,25 @@ Before deployment: verify the reviewed lockfile from the successful CI artifact,
 
 The configuration-only regression tests are run in CI with `python3 deploy/academy/acceptance-preflight.py --self-test`. On the dedicated VM, load the private operator-reviewed environment, keep `RINZLER_USER_CODE_ENABLED=0`, and invoke `python3 deploy/academy/acceptance-preflight.py` as the dedicated non-root worker. The script checks required settings, credential shape and separation, directory ownership, executable paths and lockfile presence without changing state or starting services. It does not validate credential entropy, actual database/Redis identity, open ports, lockfile provenance, exclusive Isolate ownership or isolation; those remain explicit operator checks. The lockfile artifact from CI run 46955130421 (artifact 15646815279) is available for review; do not assume it is approved or installed.
 
+## Preparing the private configuration
+
+Run the following on the designated isolated Ubuntu VM, as its non-root operator, from the reviewed checkout. Do not use the shared Academy VPS for this acceptance.
+
+```bash
+python3 deploy/academy/prepare-acceptance.py --output "$HOME/rinzler-acceptance-config"
+```
+
+This creates a new 0700 directory containing `acceptance.env` and `acceptance.token` (0600), with five independently generated service credentials. Existing directories are rejected; re-running the generator never rotates or overwrites credentials. The generator does not provision PostgreSQL, Redis, users, Isolate, systemd or the API. Review the environment and replace the candidate box-root path only with the verified root on the isolated VM. Provision a new database/role and dedicated authenticated Redis from the generated credentials, without passing secrets in command-line arguments or logs. Use the same reviewed configuration for the API, worker and database seeding. The operator must install the reviewed dependency bundle and validate the actual isolation setup.
+
+Before opening admission, with the reviewed environment loaded into the process and the operator running as the dedicated non-root worker:
+
+```bash
+python3 deploy/academy/acceptance-preflight.py
+bash deploy/academy/check-host.sh
+```
+
+Do not start the worker if a preflight check fails. Verify service identities, ports, database and Redis ownership, Isolate pool exclusivity and resource limits independently. The proposed defaults are for controlled acceptance only; the maximum resource settings are candidate limits, not measured safe production limits.
+
 After the independent host isolation review, the operator may enable controlled acceptance on the separate instance and run:
 
 ```bash
