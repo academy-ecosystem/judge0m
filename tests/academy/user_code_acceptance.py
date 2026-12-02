@@ -115,6 +115,15 @@ def main():
     if result['status']['id'] != 3 or decode(result, 'stdout') != 'False\n':
         raise RuntimeError('sandbox /etc/shadow visibility check failed')
     print('PASS: /etc/shadow unavailable', flush=True)
+    api_port = int(client.base.rsplit(':', 1)[1])
+    network_probe = ("import socket\ns = socket.socket()\ns.settimeout(0.5)\n"
+                     f"try:\n s.connect(('127.0.0.1', {api_port}))\n"
+                     "except OSError:\n print('blocked')\n"
+                     "else:\n print('reachable')\nfinally:\n s.close()\n")
+    result = client.submit(1401, network_probe)
+    if result['status']['id'] != 3 or decode(result, 'stdout') != 'blocked\n':
+        raise RuntimeError('sandbox host-loopback network check failed')
+    print('PASS: host loopback connection blocked', flush=True)
     result = client.submit(1701, 'int main( { this is invalid; }')
     if result['status']['id'] != 6:
         raise RuntimeError('C++ compilation error did not return status 6')
@@ -123,7 +132,7 @@ def main():
     if result['status']['id'] != 5:
         raise RuntimeError('Python time limit did not return status 5')
     print('PASS: Python time limit', flush=True)
-    print('RINZLER USER CODE FUNCTIONAL ACCEPTANCE: 8/8 PASS', flush=True)
+    print('RINZLER USER CODE FUNCTIONAL ACCEPTANCE: 9/9 PASS', flush=True)
 
 
 if __name__ == '__main__':
