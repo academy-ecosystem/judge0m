@@ -73,6 +73,14 @@ class AcceptanceClientTest(unittest.TestCase):
             acceptance_client({'RINZLER_ACCEPTANCE_URL': 'http://127.0.0.1:2359',
                                'RINZLER_ACCEPTANCE_TOKEN_FILE': '/opt/rinzler-qa-live/api.token'})
 
+    def test_judge0_wrapped_base64(self):
+        output = ('42\n' * 40).encode()
+        encoded = base64.encodebytes(output).decode()
+        self.assertEqual(decode({'stdout': encoded}, 'stdout'), output.decode())
+        self.assertEqual(decode({'stdout': encoded.replace('\n', '\r\n')}, 'stdout'), output.decode())
+        with self.assertRaisesRegex(RuntimeError, 'invalid stdout'):
+            decode({'stdout': 'NDI= '}, 'stdout')
+
     def test_invalid_base64(self):
         with self.assertRaisesRegex(RuntimeError, 'invalid stdout'):
             decode({'stdout': '!!!'}, 'stdout')
