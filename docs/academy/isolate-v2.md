@@ -38,3 +38,7 @@ References: https://www.ucw.cz/isolate/isolate.1.html ; https://github.com/ioi/i
 ## Evidence recorded 2026-11-30
 
 The standalone Ruby slot tests ran locally on Ruby 3.3.8: 5 tests, 7 assertions, 0 failures, 0 errors, 0 skips. The two tested files were matched to GitHub blob IDs 3d82aec1f1e61f7c23043fffeeaf71dac0de6676 and 285fce83d97e43a953aa4c53bcafb0fb7e76db8d. Docker and external Git access were unavailable in that environment, so no Isolate build, worker integration or sandbox execution was tested.
+
+## Hosted native worker candidate (2026-12-02)
+
+The official upstream tag v2.7 resolves to commit `8f185bb37f3f23e29b33b0c7727c91c13429abe3`; the Makefile and NEWS identify version 2.7. The native worker smoke workflow builds that exact revision on a disposable GitHub-hosted Ubuntu 24.04 VM, starts the upstream systemd cgroup keeper, and uses the existing native worker with a new PostgreSQL/Redis environment and one slot. No API listener is started, admission remains closed, and a single repository-controlled C++ fixture is inserted into the empty disposable database. It checks output, terminal status, resource accounting, drained queue, graceful shutdown, and slot cleanup. No production credentials, shared Academy VPS, student code, or self-hosted runner are used. The CI runner account can have administrative access on the ephemeral VM; this does not establish a production privilege boundary. Record actual CI results before claiming acceptance. Python/Java native execution and independent isolation review remain pending.
