@@ -84,7 +84,11 @@ class Client:
 
 def decode(result, field):
     try:
-        return base64.b64decode(result.get(field) or '', validate=True).decode('utf-8')
+        encoded = result.get(field) or ''
+        # Judge0's Ruby Base64.encode64 emits line breaks; ignore only CR/LF.
+        if not isinstance(encoded, str):
+            raise ValueError('expected base64 string')
+        return base64.b64decode(encoded.replace('\r', '').replace('\n', ''), validate=True).decode('utf-8')
     except (ValueError, UnicodeDecodeError) as error:
         raise RuntimeError(f'invalid {field}') from error
 
