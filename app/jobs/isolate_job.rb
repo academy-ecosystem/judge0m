@@ -145,7 +145,7 @@ class IsolateJob < ApplicationJob
       File.open(source_file, "wb") { |f| f.write(submission.source_code) }
       File.chmod(0o644, source_file) if academy_mode?
     end
-    File.open(stdin_file, "wb") { |f| f.write(submission.stdin) }
+    File.open(stdin_file, "wb") { |f| f.write(submission.stdin.to_s) }
 
     extract_archive
   end

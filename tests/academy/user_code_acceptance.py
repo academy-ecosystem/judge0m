@@ -50,12 +50,14 @@ class Client:
                 raise RuntimeError('invalid JSON response') from error
             return response.status, decoded
 
-    def submit(self, profile, source, stdin='', cpu=3, wall=8, memory=393216, processes=48):
+    def submit(self, profile, source, stdin=None, cpu=3, wall=8, memory=393216, processes=48):
         encoded = lambda text: base64.b64encode(text.encode()).decode()
-        body = {'language_id': profile, 'source_code': encoded(source), 'stdin': encoded(stdin),
+        body = {'language_id': profile, 'source_code': encoded(source),
                 'cpu_time_limit': cpu, 'wall_time_limit': wall, 'memory_limit': memory,
                 'max_processes_and_or_threads': processes, 'number_of_runs': 1,
                 'enable_network': False}
+        if stdin is not None:
+            body['stdin'] = encoded(stdin)
         status, response = self.request('POST', '/submissions?base64_encoded=true&wait=false', body)
         if status != 201:
             raise RuntimeError(f'submission rejected: HTTP {status}')
@@ -105,6 +107,10 @@ def main():
         if result['status']['id'] != 3 or result.get('exit_code') != 0 or decode(result, 'stdout') != '42\n':
             raise RuntimeError(f'{name}: incorrect output or status')
         print(f'PASS: {name} submitted program', flush=True)
+    result = client.submit(1401, 'print(42)\n')
+    if result['status']['id'] != 3 or decode(result, 'stdout') != '42\n':
+        raise RuntimeError('Python program without stdin failed')
+    print('PASS: Python submission without stdin', flush=True)
     result = client.submit(1401, "import os\nprint(os.path.exists('/etc/shadow'))\n")
     if result['status']['id'] != 3 or decode(result, 'stdout') != 'False\n':
         raise RuntimeError('sandbox /etc/shadow visibility check failed')
@@ -117,7 +123,7 @@ def main():
     if result['status']['id'] != 5:
         raise RuntimeError('Python time limit did not return status 5')
     print('PASS: Python time limit', flush=True)
-    print('RINZLER USER CODE FUNCTIONAL ACCEPTANCE: 7/7 PASS', flush=True)
+    print('RINZLER USER CODE FUNCTIONAL ACCEPTANCE: 8/8 PASS', flush=True)
 
 
 if __name__ == '__main__':

@@ -32,6 +32,7 @@ class AcceptanceClientTest(unittest.TestCase):
         self.assertEqual(decode(result, 'stdout'), '42\n')
         self.assertEqual(base64.b64decode(calls[0][2]['source_code']), b'print(42)')
         self.assertFalse(calls[0][2]['enable_network'])
+        self.assertNotIn('stdin', calls[0][2])
         self.assertEqual(len(calls), 3)
 
     def test_rejects_malformed_token(self):
