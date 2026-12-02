@@ -4,12 +4,14 @@ import contextlib
 import io
 import pathlib
 import runpy
+import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ns = runpy.run_path(str(ROOT / 'tests/academy/user_code_acceptance.py'))
 Client, decode = ns['Client'], ns['decode']
+acceptance_client = ns['acceptance_client']
 
 class AcceptanceClientTest(unittest.TestCase):
     def test_rejects_non_loopback_endpoint(self):
@@ -40,6 +42,36 @@ class AcceptanceClientTest(unittest.TestCase):
         with patch.object(client, 'request', return_value=(201, {'token': '../unsafe'})):
             with self.assertRaisesRegex(RuntimeError, 'invalid submission token'):
                 client.submit(1401, 'print(42)')
+
+    def test_requires_explicit_separate_target(self):
+        for env in ({}, {'RINZLER_ACCEPTANCE_URL': 'http://127.0.0.1:2358'},
+                    {'RINZLER_ACCEPTANCE_URL': 'http://127.0.0.1:2359'}):
+            with self.subTest(env=env), self.assertRaises(ValueError):
+                acceptance_client(env)
+
+    def test_private_token_required(self):
+        with tempfile.TemporaryDirectory() as directory:
+            token = pathlib.Path(directory) / 'token'
+            token.write_text('test-only-token\n')
+            env = {'RINZLER_ACCEPTANCE_URL': 'http://127.0.0.1:2359',
+                   'RINZLER_ACCEPTANCE_TOKEN_FILE': str(token)}
+            token.chmod(0o644)
+            with self.assertRaises(ValueError):
+                acceptance_client(env)
+            token.chmod(0o600)
+            client = acceptance_client(env)
+            self.assertEqual(client.base, env['RINZLER_ACCEPTANCE_URL'])
+            self.assertEqual(client.token, 'test-only-token')
+            link = token.with_name('link')
+            link.symlink_to(token)
+            env['RINZLER_ACCEPTANCE_TOKEN_FILE'] = str(link)
+            with self.assertRaises(ValueError):
+                acceptance_client(env)
+
+    def test_existing_qa_token_path_rejected(self):
+        with self.assertRaises(ValueError):
+            acceptance_client({'RINZLER_ACCEPTANCE_URL': 'http://127.0.0.1:2359',
+                               'RINZLER_ACCEPTANCE_TOKEN_FILE': '/opt/rinzler-qa-live/api.token'})
 
     def test_invalid_base64(self):
         with self.assertRaisesRegex(RuntimeError, 'invalid stdout'):
