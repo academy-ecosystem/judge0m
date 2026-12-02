@@ -192,6 +192,11 @@ class SubmissionsController < ApplicationController
     return if action_name == "create" && host_qa_enabled?
     if ENV["RINZLER_API_ONLY"] == "1" || ENV["RINZLER_HOST_QA"] == "1"
       render json: { error: "API-only QA: execution disabled" }, status: :service_unavailable
+    elsif %w[create batch_create].include?(action_name) && academy_queue? && ENV["RINZLER_USER_CODE_ENABLED"] != "1"
+      # An Academy deployment must deliberately opt in after its worker and
+      # isolation configuration have been reviewed. This flag is not an
+      # isolation guarantee and does not change legacy or Host QA behavior.
+      render json: { error: "Academy user-code execution is disabled" }, status: :service_unavailable
     end
   end
 

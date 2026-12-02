@@ -211,3 +211,20 @@ begin
 ensure
   group_env.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
 end
+
+# User-code admission in Academy mode requires an explicit deployment opt-in.
+policy_env = %w[JUDGE0_RUNTIME_CATALOG RINZLER_API_ONLY RINZLER_HOST_QA RINZLER_USER_CODE_ENABLED].to_h { |key| [key, ENV[key]] }
+begin
+  ENV['JUDGE0_RUNTIME_CATALOG'] = 'academy'
+  %w[RINZLER_API_ONLY RINZLER_HOST_QA RINZLER_USER_CODE_ENABLED].each { |key| ENV.delete(key) }
+  session.post('/submissions?base64_encoded=true', headers: headers, params: {}, as: :json)
+  expect_status(session, 503, 'Academy user-code admission defaults off')
+  ENV['RINZLER_USER_CODE_ENABLED'] = '1'
+  session.post('/submissions?base64_encoded=true', headers: headers, params: {}, as: :json)
+  expect_status(session, 422, 'Academy explicit opt-in still validates submission')
+  ENV['RINZLER_API_ONLY'] = '1'
+  session.post('/submissions?base64_encoded=true', headers: headers, params: {}, as: :json)
+  expect_status(session, 503, 'API-only mode overrides user-code opt-in')
+ensure
+  policy_env.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
+end
