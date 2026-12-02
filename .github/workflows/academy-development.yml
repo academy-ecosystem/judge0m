@@ -42,7 +42,7 @@ jobs:
           ruby -c app/controllers/qa_groups_controller.rb
           ruby -c lib/academy/qa_group.rb
           ruby -c deploy/academy/host-live-qa-bridge.rb
-          python3 -m py_compile deploy/academy/host-live-qa-worker-all.py
+          python3 -m py_compile deploy/academy/host-live-qa-worker-all.py tests/academy/host_live_group_smoke.py
           ruby -c deploy/academy/worker-loop.rb
           ruby -c app/controllers/health_controller.rb
           ruby -c db/migrate/20261201081700_add_rinzler_queue_index.rb
