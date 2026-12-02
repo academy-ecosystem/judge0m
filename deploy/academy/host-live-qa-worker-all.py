@@ -216,14 +216,21 @@ def main():
                 try:
                     fixture = row["fixture"]
                     language = row["language_id"]
-                    if language not in (1401,1501,1502,1601,1602,1603,1701,1702,1703) or fixture not in ("positive", "negative"):
+                    if language not in (1401,1501,1502,1601,1602,1603,1701,1702,1703) or fixture not in ("positive", "negative", "group") or (fixture == "group" and language == 1401):
                         raise RuntimeError("Unapproved fixture")
                     with tempfile.TemporaryDirectory(prefix="rinzler-host-fast-", dir=ROOT) as temp:
-                        result = (execute_python(fixture, Path(temp) / "meta") if language == 1401 else execute_java(language, fixture, Path(temp) / "meta") if language in (1501,1502) else execute_cpp(language, fixture, Path(temp) / "meta"))
-                    ack = rpc.call("finish", {"id": job_id, **result})
+                        if fixture == "group":
+                            executor_module = runpy.run_path(str(Path(__file__).with_name("host-qa-compile-once.py")))
+                            executor = executor_module["Executor"](ISO, BOX, command, PROFILES)
+                            result = executor.execute(language, Path(temp))
+                            payload = {"id": job_id, "result": result}
+                        else:
+                            result = (execute_python(fixture, Path(temp) / "meta") if language == 1401 else execute_java(language, fixture, Path(temp) / "meta") if language in (1501,1502) else execute_cpp(language, fixture, Path(temp) / "meta"))
+                            payload = {"id": job_id, **result}
+                    ack = rpc.call("finish", payload)
                     if ack != {"id": job_id, "status": 3}:
                         raise RuntimeError("Unexpected result acknowledgement")
-                    print(f"PASS: job {job_id}; language={language}; fixture={fixture}; execution={result['time']}s; worker={time.monotonic()-started:.3f}s", flush=True)
+                    print(f"PASS: job {job_id}; language={language}; fixture={fixture}; execution={result.get('time', result.get('elapsed_seconds'))}s; worker={time.monotonic()-started:.3f}s", flush=True)
                 except Exception:
                     try:
                         rpc.call("fail", {"id": job_id}, timeout=5)

@@ -1,6 +1,9 @@
 Rails.application.routes.draw do
   root 'home#index'
 
+  post 'academy/v1/qa/groups', to: 'qa_groups#create'
+  get 'academy/v1/qa/groups/:token', to: 'qa_groups#show'
+
   resources :submissions, only: [:index, :show, :create, :destroy], param: :token do
     post 'batch', to: 'submissions#batch_create', on: :collection
     get 'batch', to: 'submissions#batch_show', on: :collection

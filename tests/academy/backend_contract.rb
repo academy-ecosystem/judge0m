@@ -147,3 +147,63 @@ ensure
   ENV["JUDGE0_ENABLED_LANGUAGE_IDS"] = previous_ids
 end
 puts "PASS: PostgreSQL queue admission, FIFO, claim, duplicate prevention and capacity release"
+
+# Fixed-pair API uses the existing durable queue and is off unless explicitly enabled.
+group_env = %w[POSTGRES_DB JUDGE0_RUNTIME_CATALOG JUDGE0_ENABLED_LANGUAGE_IDS RINZLER_API_ONLY RINZLER_HOST_QA RINZLER_HOST_QA_JAVA RINZLER_HOST_QA_CPP RINZLER_HOST_QA_GROUPS].to_h { |key| [key, ENV[key]] }
+begin
+  Language.transaction do
+    ENV['JUDGE0_RUNTIME_CATALOG'] = 'academy'
+    ENV['JUDGE0_ENABLED_LANGUAGE_IDS'] = '1501'
+    load Rails.root.join('db/seeds.rb')
+    ENV['POSTGRES_DB'] = 'rinzler_qa' # Existing connection remains the disposable test DB.
+    %w[RINZLER_API_ONLY RINZLER_HOST_QA RINZLER_HOST_QA_JAVA RINZLER_HOST_QA_CPP].each { |key| ENV[key] = '1' }
+    ENV.delete('RINZLER_HOST_QA_GROUPS')
+    session.post('/academy/v1/qa/groups', headers: headers, params: { language_id: 1501 }, as: :json)
+    expect_status(session, 404, 'group mode defaults off')
+    ENV['RINZLER_HOST_QA_GROUPS'] = '1'
+    session.post('/academy/v1/qa/groups', params: { language_id: 1501 }, as: :json)
+    expect_status(session, 401, 'group API requires authentication')
+    session.post('/academy/v1/qa/groups', headers: headers, params: { language_id: 1501, source_code: 'untrusted' }, as: :json)
+    expect_status(session, 422, 'group API rejects submitted code')
+    session.post('/academy/v1/qa/groups', headers: headers, params: { language_id: 1401 }, as: :json)
+    expect_status(session, 422, 'group API rejects unsupported profile')
+    session.post('/academy/v1/qa/groups', headers: headers, params: { language_id: 1501 }, as: :json)
+    expect_status(session, 201, 'fixed group admitted')
+    token = JSON.parse(session.response.body).fetch('token')
+    row = Submission.unscoped.find_by!(token: token)
+    raise 'fixed group marker missing' unless Academy::QaGroup.group?(row) && row.status_id == 1 && row.queued_at
+    session.get("/academy/v1/qa/groups/#{token}", headers: headers)
+    expect_status(session, 200, 'group status visible')
+    raise 'group not pending' unless JSON.parse(session.response.body)['status_id'] == 1
+    # Load the bridge definitions without entering its stdin protocol loop.
+    bridge = File.read(Rails.root.join('deploy/academy/host-live-qa-bridge.rb')).split("STDOUT.sync = true").first
+    eval(bridge, TOPLEVEL_BINDING, 'host-live-qa-bridge.rb')
+    claimed = Academy::SubmissionQueue.claim(row.id)
+    raise 'group claim failed' unless claimed
+    raise 'group fixture rejected' unless HostLiveBridge.fixture(claimed).first == 'group'
+    metrics = { 'time' => 0.1, 'wall_time' => 0.2, 'memory' => 1024 }
+    result = { 'language_id' => 1501, 'compile_count' => 1, 'compile' => metrics,
+      'cases' => [metrics.merge('fixture' => 'positive', 'stdout' => "30\n"),
+                  metrics.merge('fixture' => 'negative', 'stdout' => "3\n")] }
+    bad = Marshal.load(Marshal.dump(result))
+    bad['cases'][1]['stdout'] = 'wrong'
+    begin
+      HostLiveBridge.call('finish', { 'id' => row.id, 'result' => bad })
+      raise 'bad group result accepted'
+    rescue RuntimeError => e
+      raise unless e.message == 'invalid group case'
+    end
+    raise 'invalid result changed status' unless row.reload.status_id == 2
+    HostLiveBridge.call('finish', { 'id' => row.id, 'result' => result })
+    session.get("/academy/v1/qa/groups/#{token}", headers: headers)
+    expect_status(session, 200, 'completed group status')
+    returned = JSON.parse(session.response.body)
+    raise 'completed group result missing' unless returned['status_id'] == 3 && returned.dig('result', 'compile_count') == 1 && returned.dig('result', 'cases').size == 2
+    other = Submission.create!(language_id: 1501, source_code: 'class Main {}')
+    session.get("/academy/v1/qa/groups/#{other.token}", headers: headers)
+    expect_status(session, 404, 'ordinary submissions excluded')
+    raise ActiveRecord::Rollback
+  end
+ensure
+  group_env.each { |key, value| value.nil? ? ENV.delete(key) : ENV[key] = value }
+end

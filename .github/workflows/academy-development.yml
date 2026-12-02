@@ -39,6 +39,10 @@ jobs:
           ruby tests/academy/submission_queue_test.rb
           python3 tests/academy/host_qa_compile_once_test.py
           python3 -m py_compile deploy/academy/host-qa-compile-once.py deploy/academy/host-qa-compile-once-smoke.py
+          ruby -c app/controllers/qa_groups_controller.rb
+          ruby -c lib/academy/qa_group.rb
+          ruby -c deploy/academy/host-live-qa-bridge.rb
+          python3 -m py_compile deploy/academy/host-live-qa-worker-all.py
           ruby -c deploy/academy/worker-loop.rb
           ruby -c app/controllers/health_controller.rb
           ruby -c db/migrate/20261201081700_add_rinzler_queue_index.rb

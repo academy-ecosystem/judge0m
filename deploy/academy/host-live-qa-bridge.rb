@@ -2,6 +2,7 @@
 # Persistent stdin/stdout bridge; no listener, no shell execution, no host access.
 require "json"
 require Rails.root.join("lib/academy/submission_queue").to_s
+require Rails.root.join("lib/academy/qa_group").to_s
 
 abort "Host QA only" unless ENV["POSTGRES_DB"] == "rinzler_qa" &&
   ENV["RINZLER_API_ONLY"] == "1" && ENV["RINZLER_HOST_QA"] == "1" &&
@@ -19,6 +20,7 @@ module HostLiveBridge
       row.additional_files.blank? && row.callback_url.blank?
     profile = PROFILES.fetch(row.language_id)
     return unless row.source_code == profile.fetch("source")
+    return ["group", nil] if Academy::QaGroup.enabled? && Academy::QaGroup.group?(row)
     index = profile.fetch("cases").find_index { |pair| row.stdin == pair.fetch("input") && row.expected_output == pair.fetch("output") }
     index.nil? ? nil : [index.zero? ? "positive" : "negative", profile.fetch("cases").fetch(index)]
   end
@@ -46,6 +48,26 @@ module HostLiveBridge
       raise "not processing" unless row.status_id == 2
       pair = fixture(row)
       raise "unapproved result target" unless pair
+      if pair[0] == "group"
+        result = payload.fetch("result")
+        raise "invalid group result" unless result.is_a?(Hash) && result["language_id"] == row.language_id && result["compile_count"] == 1
+        cases = result.fetch("cases")
+        expected = PROFILES.fetch(row.language_id).fetch("cases")
+        raise "invalid group cases" unless cases.is_a?(Array) && cases.size == 2
+        cases.each_with_index do |item, i|
+          raise "invalid group case" unless item.is_a?(Hash) && item["fixture"] == ["positive", "negative"][i] && item["stdout"] == expected[i]["output"]
+          time, wall, memory = Float(item.fetch("time")), Float(item.fetch("wall_time")), Integer(item.fetch("memory"))
+          raise "invalid group metrics" unless time.finite? && wall.finite? && time.between?(0, 10) && wall.between?(0, 16) && memory.between?(0, 393216)
+        end
+        compile = result.fetch("compile")
+        time, wall, memory = Float(compile.fetch("time")), Float(compile.fetch("wall_time")), Integer(compile.fetch("memory"))
+        raise "invalid compile metrics" unless time.finite? && wall.finite? && time.between?(0, 10) && wall.between?(0, 16) && memory.between?(0, 393216)
+        row.stdout = JSON.generate({compile_count: 1, compile: compile.slice("time", "wall_time", "memory"), cases: cases.map { |c| c.slice("fixture", "stdout", "time", "wall_time", "memory") }})
+        row.stderr = ""
+        row.assign_attributes(status_id: 3, exit_code: 0, finished_at: Time.current)
+        row.save!
+        return {id: id, status: 3}
+      end
       stdout = payload.fetch("stdout")
       elapsed = Float(payload.fetch("time"))
       wall = Float(payload.fetch("wall_time"))
