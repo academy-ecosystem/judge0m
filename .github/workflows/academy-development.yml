@@ -42,6 +42,7 @@ jobs:
           ruby tests/academy/submission_queue_test.rb
           python3 tests/academy/host_qa_compile_once_test.py
           python3 tests/academy/user_code_acceptance_test.py
+          python3 deploy/academy/acceptance-preflight.py --self-test
           python3 tests/academy/host_live_rpc_test.py
           python3 -m py_compile tests/academy/user_code_acceptance.py
           python3 -m py_compile deploy/academy/host-qa-compile-once.py deploy/academy/host-qa-compile-once-smoke.py
