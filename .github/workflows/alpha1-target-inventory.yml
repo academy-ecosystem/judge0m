@@ -1,0 +1,38 @@
+name: Rinzler Alpha 1 target inventory
+on:
+  push:
+    branches:
+      - dev/permanent-execution-acceptance
+    paths:
+      - 'deploy/academy/inspect-alpha1-target.py'
+      - '.github/workflows/alpha1-target-inventory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  target-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate inventory policy
+        run: python3 deploy/academy/inspect-alpha1-target.py --self-test
+      - name: Exercise read-only collector on disposable hosted VM
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          status=0
+          sudo python3 deploy/academy/inspect-alpha1-target.py > "$RUNNER_TEMP/alpha1-target-inventory.json" || status=$?
+          cat "$RUNNER_TEMP/alpha1-target-inventory.json"
+          # Hosted VM need not satisfy the proposed permanent resource budget.
+          # An incomplete/failed collection must fail CI.
+          test "$status" -le 1
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["inventory"] in ("PASS","BLOCKED"); assert p["deployment_approved"] is False; assert len(p["checks"]) == 11; assert p["manual_review_required"]' "$RUNNER_TEMP/alpha1-target-inventory.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alpha1-target-inventory
+          path: ${{ runner.temp }}/alpha1-target-inventory.json
+          if-no-files-found: warn
