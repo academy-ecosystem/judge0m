@@ -17,7 +17,7 @@ def main():
     if hashlib.sha256(args.lockfile.read_bytes()).hexdigest() != LOCK_SHA:
         raise SystemExit('unexpected lockfile digest')
     # Bundler parses platform variants; OSV expects the underlying gem version.
-    program = 'require "bundler"; require "json"; p = Bundler::LockfileParser.new(File.read(ARGV[0])); puts JSON.generate(p.specs.map { |s| [s.name, s.version.to_s] }.uniq.sort)'
+    program = 'gem "bundler", "2.6.9"; require "bundler"; abort "unexpected Bundler version" unless Bundler::VERSION == "2.6.9"; require "json"; p = Bundler::LockfileParser.new(File.read(ARGV[0])); puts JSON.generate(p.specs.map { |s| [s.name, s.version.to_s] }.uniq.sort)'
     packages = json.loads(subprocess.check_output(['ruby', '-e', program, str(args.lockfile)]))
     if not packages or len(packages) > 500:
         raise SystemExit('unexpected dependency count')
