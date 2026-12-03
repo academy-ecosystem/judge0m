@@ -3,7 +3,12 @@
 set -euo pipefail
 umask 022
 [[ "$(id -u)" == 0 ]] || { echo "Run installation as root on the reviewed dedicated VM" >&2; exit 1; }
-[[ "${RINZLER_DEDICATED_VM_APPROVED:-}" == 1 ]] || { echo "Dedicated VM review required" >&2; exit 1; }
+# The owner selected the cleaned existing VPS for controlled local testing.
+# Both modes retain the old QA path/listener conflict guards.
+if [[ "${RINZLER_DEDICATED_VM_APPROVED:-}" != 1 && "${RINZLER_SHARED_VPS_TEST_APPROVED:-}" != 1 ]]; then
+  echo "Explicit deployment target approval required" >&2
+  exit 1
+fi
 [[ "$(uname -m)" == x86_64 ]] || exit 1
 [[ "$(ps -p 1 -o comm=)" == systemd ]] || exit 1
 . /etc/os-release
@@ -16,6 +21,7 @@ names=(rinzler-acceptance-api.service rinzler-acceptance-worker.service)
 case "${1:-}" in
   install)
     [[ $# == 2 ]] || exit 2
+    [[ -z "$(ss -H -ltn 'sport = :2359')" ]] || { echo "Target API port already occupied" >&2; exit 1; }
     package="$(realpath -e -- "$2")"
     [[ -d "$package" && "$package" == "$2" ]] || exit 1
     [[ -z "$(find "$package" \( -type f -o -type d \) \( ! -user root -o -perm /022 \) -print -quit)" ]] || { echo "Review and transfer staging package into root-owned read-only storage first" >&2; exit 1; }
