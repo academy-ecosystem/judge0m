@@ -1,0 +1,28 @@
+[Unit]
+Description=Rinzler Alpha 1 acceptance native worker (exclusive Isolate pool)
+Requires=isolate.service
+After=network.target isolate.service
+ConditionPathExists=/etc/rinzler-acceptance/acceptance.env
+
+[Service]
+Type=simple
+User=rinzler-worker
+Group=rinzler-worker
+WorkingDirectory=/opt/rinzler-acceptance/worker
+EnvironmentFile=/etc/rinzler-acceptance/acceptance.env
+Environment=PATH=/opt/rinzler-acceptance/ruby/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=BUNDLE_PATH=/opt/rinzler-acceptance/bundle
+Environment=HOME=/var/lib/rinzler-acceptance-worker
+UMask=0077
+StateDirectory=rinzler-acceptance-worker
+StateDirectoryMode=0700
+ExecStartPre=/usr/bin/python3 /opt/rinzler-acceptance/worker/deploy/academy/acceptance-preflight.py
+ExecStart=/bin/bash /opt/rinzler-acceptance/worker/deploy/academy/run-worker.sh
+# Isolate 2.7 requires its reviewed setuid helper and cgroup/mount operations.
+# Additional systemd namespace restrictions require target-host testing.
+KillMode=mixed
+TimeoutStopSec=90s
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
