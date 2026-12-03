@@ -1,0 +1,62 @@
+name: Rinzler existing VPS compatibility inventory
+on:
+  push:
+    branches:
+      - dev/permanent-execution-acceptance
+    paths:
+      - '.github/workflows/alpha1-shared-vps-inventory.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  existing-vps-inventory:
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Inspect existing Velox host without modifying services
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = self-hosted
+          # Refuse unrelated runners. Do not access files containing credentials.
+          if [[ ! -d /opt/rinzler-qa-live ]]; then
+            echo 'BLOCKED: existing Rinzler QA installation not detected on this runner'
+            exit 1
+          fi
+          . /etc/os-release
+          printf 'OS: %s %s\n' "$ID" "$VERSION_ID"
+          printf 'Architecture: %s\n' "$(uname -m)"
+          printf 'Logical CPUs: %s\n' "$(nproc)"
+          awk '/^(MemTotal|MemAvailable|SwapFree):/ {print}' /proc/meminfo
+          df -h /opt /var
+          printf 'PID 1: %s\n' "$(ps -p 1 -o comm=)"
+          printf 'Cgroup filesystem: %s\n' "$(stat -fc %T /sys/fs/cgroup)"
+          cat /sys/fs/cgroup/cgroup.controllers
+          for port in 2358 2359 5432 6379 6381 18701; do
+            if [[ -n "$(ss -H -ltn "sport = :$port")" ]]; then
+              echo "Port $port: occupied"
+            else
+              echo "Port $port: free"
+            fi
+          done
+          for unit in isolate.service rinzler-acceptance-api.service rinzler-acceptance-worker.service; do
+            printf '%s: ' "$unit"
+            systemctl show -p LoadState -p ActiveState --value "$unit" | paste -sd ' ' -
+          done
+          for path in /opt/rinzler-acceptance /etc/rinzler-acceptance /var/lib/isolate-acceptance /var/lib/rinzler-acceptance; do
+            if [[ -e "$path" || -L "$path" ]]; then echo "$path: exists"; else echo "$path: absent"; fi
+          done
+          for bin in ruby bundle isolate /usr/local/judge0m/python/3.14.10/bin/python3.14 /usr/lib/jvm/java-21-openjdk-amd64/bin/java /usr/bin/g++-13; do
+            if command -v "$bin" >/dev/null 2>&1; then
+              printf '%s: ' "$bin"
+              "$bin" --version 2>&1 | head -n 1 || true
+            else
+              echo "$bin: unavailable"
+            fi
+          done
+          if [[ -r /usr/local/etc/isolate ]]; then
+            awk '/^[[:space:]]*(box_root|lock_root|cg_root|first_uid|first_gid)[[:space:]]*=/ {print}' /usr/local/etc/isolate
+          else
+            echo 'Isolate configuration: not readable by runner'
+          fi
+          echo 'PASS: read-only host compatibility inventory; no deployment performed'
