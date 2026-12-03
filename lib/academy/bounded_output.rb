@@ -25,9 +25,10 @@ module Academy
           files << file
           info = file.stat
           raise "invalid capture file" unless info.file? && info.uid == Process.euid && (info.mode & 0o077).zero?
+          file.binmode
           file.truncate(0)
           file.sync = true
-          pipes << IO.pipe
+          pipes << IO.pipe.map(&:binmode)
         end
         pid = Process.spawn("/bin/sh", "-c", command, in: stdin,
                             out: pipes[0][1], err: stderr ? pipes[1][1] : pipes[0][1])
