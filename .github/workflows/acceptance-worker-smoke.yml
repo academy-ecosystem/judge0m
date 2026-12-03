@@ -21,6 +21,9 @@ on:
       - 'lib/academy/sandbox_layout.rb'
       - 'lib/academy/bounded_output.rb'
       - 'tests/academy/bounded_output_test.rb'
+      - 'deploy/academy/acceptance-preflight.py'
+      - 'deploy/academy/prepare-acceptance.py'
+      - 'Gemfile.academy'
       - 'lib/academy/worker_guard.rb'
       - 'lib/academy/submission_queue.rb'
       - 'deploy/academy/worker-loop.rb'
@@ -108,6 +111,10 @@ jobs:
           bundler-cache: false
       - run: bundle lock
       - run: bundle install
+      - name: Validate closed-admission deployment configuration
+        run: |
+          python3 deploy/academy/acceptance-preflight.py --self-test
+          python3 deploy/academy/prepare-acceptance.py --self-test
       - name: Bounded capture byte-level regression
         run: bundle exec ruby tests/academy/bounded_output_test.rb
       - name: Build pinned Isolate on disposable GitHub VM
@@ -343,6 +350,13 @@ jobs:
           test ! -s "$JUDGE0_SLOT_DIR/0.lock"
           bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 56; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected infrastructure error" unless Submission.unscoped.where(status_id: 13).count == 1; puts "PASS: 56 persisted rows, rejected requests created no jobs, queue drained"'
           echo 'RINZLER SECURITY BASELINE ACCEPTANCE: PASS'
+      - name: Retain tested dependency resolution
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-acceptance-lockfile
+          path: Gemfile.academy.lock
+          if-no-files-found: error
       - name: Upload disposable worker log
         if: always()
         uses: actions/upload-artifact@v4
