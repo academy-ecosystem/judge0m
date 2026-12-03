@@ -39,20 +39,38 @@ when "pending"
     Submission.unscoped.where(status_id: 2).count.zero?
   puts "PASS: sixteen pending jobs preserved after API restart"
 when "drain", "verify"
-  deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 120
-  loop do
-    break if Submission.unscoped.where(status_id: [1,2]).count.zero?
-    abort "queue did not drain" if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
-    sleep 0.25
+  # Rails runner may retain query results for the duration of its executor
+  # context. Worker updates happen on another connection/process.
+  started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  deadline = started + 120
+  previous = nil
+  Submission.uncached do
+    loop do
+      counts = Submission.unscoped.group(:status_id).count
+      if counts != previous
+        puts "Queue snapshot (fresh SQL): #{counts.sort.to_h.inspect}"
+        STDOUT.flush
+        previous = counts
+      end
+      break if counts.fetch(1, 0).zero? && counts.fetch(2, 0).zero?
+      if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
+        outstanding = Submission.unscoped.where(status_id: [1,2]).order(:id).pluck(:id, :status_id)
+        abort "queue did not drain; outstanding ID/status pairs: #{outstanding.inspect}"
+      end
+      sleep 0.25
+    end
+    rows = Submission.unscoped.order(id: :desc).limit(16).to_a.reverse
+    abort "unexpected row count" unless Submission.unscoped.count == 23 && rows.length == 16
+    abort "invalid or duplicate token" unless rows.all? { |row| row.token.present? } && rows.map(&:token).uniq.length == 16
+    rows.each_with_index do |row, i|
+      expected_language = [1401, 1501, 1701][i % 3]
+      abort "unexpected execution result for ID #{row.id}, status #{row.status_id}" unless
+        row.language_id == expected_language && row.status_id == 3 && row.exit_code == 0 &&
+        row.stdout == "#{1000+i}\n" && row.time && row.wall_time && row.memory
+    end
   end
-  rows = Submission.unscoped.order(id: :desc).limit(16).to_a.reverse
-  abort "unexpected row count" unless Submission.unscoped.count == 23 && rows.length == 16
-  abort "duplicate token" unless rows.map(&:token).uniq.length == 16
-  rows.each_with_index do |row, i|
-    abort "unexpected execution result" unless row.status_id == 3 && row.exit_code == 0 &&
-      row.stdout == "#{1000+i}\n" && row.time && row.wall_time && row.memory
-  end
-  puts "PASS: all sixteen persisted jobs correct, queue drained"
+  elapsed = Process.clock_gettime(Process::CLOCK_MONOTONIC) - started
+  puts "PASS: all sixteen persisted jobs correct, queue drained in %.3f s (phase %s)" % [elapsed, ENV.fetch("RINZLER_REHEARSAL_PHASE")]
 else
   abort "unknown rehearsal phase"
 end
