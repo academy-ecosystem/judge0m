@@ -1,0 +1,50 @@
+name: Rinzler Alpha 1 staging package
+on:
+  push:
+    branches:
+      - dev/permanent-execution-acceptance
+    paths:
+      - 'deploy/academy/stage-alpha1.py'
+      - 'deploy/academy/install-alpha1.sh'
+      - '.github/workflows/alpha1-staging.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  staging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch exact successful acceptance artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/academy-ecosystem/rinzler/actions/artifacts/15732349667/zip > "$RUNNER_TEMP/accepted-dependencies.zip"
+      - name: Verify and stage pinned release
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n deploy/academy/install-alpha1.sh
+          python3 deploy/academy/stage-alpha1.py --repo "$PWD" --artifact "$RUNNER_TEMP/accepted-dependencies.zip"
+          python3 deploy/academy/stage-alpha1.py --repo "$PWD" --artifact "$RUNNER_TEMP/accepted-dependencies.zip" --output "$RUNNER_TEMP/alpha1-package"
+          cd "$RUNNER_TEMP/alpha1-package"
+          test "$(cat SOURCE_REVISION)" = 2c0e22905b4c54fbd47d3aa5c369368ee86ce460
+          for tree in api worker; do
+            (cd "$tree"; sha256sum -c ../DEPENDENCIES.sha256)
+          done
+          cmp api/Gemfile.academy.lock worker/Gemfile.academy.lock
+          test -f systemd/rinzler-acceptance-api.service
+          test -f systemd/rinzler-acceptance-worker.service
+      - name: Verify fail-closed staging
+        run: |
+          set -euo pipefail
+          if python3 deploy/academy/stage-alpha1.py --repo "$PWD" --artifact "$RUNNER_TEMP/accepted-dependencies.zip" --output "$RUNNER_TEMP/alpha1-package"; then exit 1; fi
+          cp "$RUNNER_TEMP/accepted-dependencies.zip" "$RUNNER_TEMP/tampered.zip"
+          printf x >> "$RUNNER_TEMP/tampered.zip"
+          if python3 deploy/academy/stage-alpha1.py --repo "$PWD" --artifact "$RUNNER_TEMP/tampered.zip" --output "$RUNNER_TEMP/rejected-package"; then exit 1; fi
+          test ! -e "$RUNNER_TEMP/rejected-package"
+          echo "PASS: overwrite and modified artifact rejected"
