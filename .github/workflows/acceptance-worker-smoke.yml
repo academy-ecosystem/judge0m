@@ -13,6 +13,7 @@ on:
       - 'tests/academy/user_code_acceptance.py'
       - 'tests/academy/recovery_smoke.py'
       - 'tests/academy/crash_smoke.py'
+      - 'tests/academy/reconcile_crash.rb'
       - 'lib/academy/worker_guard.rb'
       - 'lib/academy/submission_queue.rb'
       - 'deploy/academy/worker-loop.rb'
@@ -261,8 +262,8 @@ jobs:
           bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 19; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; puts "PASS: 19 persisted submissions, no extra jobs"'
           rm -f -- "$RUNNER_TEMP/rinzler-recovery-state.json"
           echo 'RINZLER RESTART AND QUEUE BACKPRESSURE ACCEPTANCE: PASS'
-          # Last scenario deliberately leaves an interrupted box quarantined.
-          # The entire disposable VM is discarded; no auto-clean or retry.
+          # Deliberately quarantine an interrupted box before explicit reconciliation.
+          # Only the disposable hosted VM is affected; no automatic retry.
           start_recovery_api 1
           python3 tests/academy/crash_smoke.py enqueue
           stop_recovery_api
@@ -281,9 +282,26 @@ jobs:
           grep -q 'Recovery required:' "$RUNNER_TEMP/rinzler-crash-restart.log"
           python3 tests/academy/crash_smoke.py verify
           bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 21; abort "unexpected queue" unless Submission.unscoped.where(status_id: 1).count == 1 && Submission.unscoped.where(status_id: 2).count == 1; puts "PASS: crash preserves one running and one pending job"'
-          stop_recovery_api
-          rm -f -- "$RUNNER_TEMP/rinzler-crash-state.json"
           echo 'RINZLER CRASH CONTAINMENT ACCEPTANCE: PASS'
+          # API admission remains closed, all workers stopped, and the known
+          # crash fixture is explicitly reconciled under the exclusive pool lock.
+          RINZLER_RECONCILE=confirmed-crash-fixture bundle exec rails runner tests/academy/reconcile_crash.rb
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-reconciled-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/crash_smoke.py resumed
+          stop_recovery_api
+          start_recovery_api 1
+          RINZLER_EXECUTION_ACCEPTANCE=controlled-programs python3 tests/academy/user_code_acceptance.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test -f "$JUDGE0_SLOT_DIR/0.lock"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 29; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected interrupted count" unless Submission.unscoped.where(status_id: 13).count == 1; puts "PASS: 29 persisted submissions, one reconciled error, queue drained"'
+          rm -f -- "$RUNNER_TEMP/rinzler-crash-state.json"
+          echo 'RINZLER CRASH RECONCILIATION ACCEPTANCE: PASS'
       - name: Upload disposable worker log
         if: always()
         uses: actions/upload-artifact@v4
@@ -296,4 +314,5 @@ jobs:
             ${{ runner.temp }}/rinzler-recovery-worker.log
             ${{ runner.temp }}/rinzler-crash-worker.log
             ${{ runner.temp }}/rinzler-crash-restart.log
+            ${{ runner.temp }}/rinzler-reconciled-worker.log
           if-no-files-found: ignore
