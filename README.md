@@ -1,6 +1,8 @@
 # Project Rinzler
 
-Rinzler is an experimental modernization fork of [Judge0 CE](https://github.com/judge0/judge0), intended as the execution backend for Universal Trainer. Former development name: Judge0M.
+Rinzler is an experimental modernization fork of [Judge0 CE](https://github.com/judge0/judge0), intended as the execution backend for Velox Trainer (formerly Universal Trainer). Rinzler is one of the three primary Velox products, alongside Velox Trainer and Velox Circuits. Former development name: Judge0M.
+
+[Velox product scope and integration boundaries](docs/VELOX-FOCUS.md).
 
 **Current development stage: 1.13.1-rinzler.dev.8.** This branch is not approved for deployment or execution of untrusted submissions. See [Rinzler development and VM acceptance](docs/academy/rinzler-dev8.md). Python, Java and C++ profile implementations retain their assigned IDs.
 
