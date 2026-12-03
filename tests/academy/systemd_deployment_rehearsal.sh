@@ -21,6 +21,10 @@ cleanup() {
   sudo systemctl stop "$api" "$worker" >/dev/null 2>&1 || true
   if [[ "$code" != 0 ]]; then
     sudo journalctl -u "$api" -u "$worker" -n 100 --no-pager || true
+    # Independent fresh database connection; never print sources, tokens or passwords.
+    if [[ -n "${POSTGRES_PASSWORD:-}" ]]; then
+      docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" rinzler-rehearsal-pg psql -h 127.0.0.1 -U rinzler_acceptance -d rinzler_acceptance -v ON_ERROR_STOP=1 -c 'SELECT status_id, count(*) FROM submissions GROUP BY status_id ORDER BY status_id;' -c 'SELECT id, language_id, status_id FROM submissions WHERE status_id IN (1,2) ORDER BY id;' || true
+    fi
     docker logs --tail 40 rinzler-rehearsal-pg 2>&1 || true
     docker logs --tail 40 rinzler-rehearsal-redis 2>&1 || true
   fi
@@ -184,10 +188,15 @@ sudo systemctl stop "$api"
 start_api
 rails_operator pending runner /opt/rinzler-rehearsal-fixtures/systemd_queue_rehearsal.rb
 sudo systemctl start "$worker"
+identity "$worker" rinzler-worker
 rails_operator drain runner /opt/rinzler-rehearsal-fixtures/systemd_queue_rehearsal.rb
 python3 tests/academy/systemd_closed_api.py completed
 sudo env RINZLER_DEDICATED_VM_APPROVED=1 bash deploy/academy/install-alpha1.sh stop
 test -z "$(ss -H -ltn 'sport = :2359')"
+for unit in "$api" "$worker"; do
+  test "$(systemctl show -p ActiveState --value "$unit")" = inactive
+  test "$(systemctl show -p UnitFileState --value "$unit")" = disabled
+done
 verify_clean_slot
 rails_operator verify runner /opt/rinzler-rehearsal-fixtures/systemd_queue_rehearsal.rb
 echo 'RINZLER SYSTEMD DEPLOYMENT REHEARSAL: PASS (7 native fixtures, 16 durable jobs, closed API, rollback)'
