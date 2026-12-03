@@ -125,16 +125,17 @@ def main():
     if sys.argv[1:] == ['--self-test']:
         unittest.main(argv=[sys.argv[0]])
         return
-    if sys.argv[1:]:
-        raise SystemExit('usage: acceptance-preflight.py [--self-test]')
+    config_only = sys.argv[1:] == ['--config-only']
+    if sys.argv[1:] and not config_only:
+        raise SystemExit('usage: acceptance-preflight.py [--self-test | --config-only]')
     errors = validate(os.environ)
-    if not errors:
+    if not errors and not config_only:
         errors = inspect_host(os.environ)
     for error in errors:
         print('FAIL: ' + error, file=sys.stderr)
     if errors:
         raise SystemExit(1)
-    print('PASS: dedicated acceptance configuration and basic host prerequisites')
+    print('PASS: dedicated acceptance configuration' + ('' if config_only else ' and basic host prerequisites'))
     print('Independent isolation review and service checks remain mandatory.')
 
 if __name__ == '__main__':
