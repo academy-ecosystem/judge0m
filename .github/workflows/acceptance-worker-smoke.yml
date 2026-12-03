@@ -19,6 +19,7 @@ on:
       - 'app/models/submission.rb'
       - 'lib/academy/sandbox_slots.rb'
       - 'lib/academy/sandbox_layout.rb'
+      - 'lib/academy/bounded_output.rb'
       - 'lib/academy/worker_guard.rb'
       - 'lib/academy/submission_queue.rb'
       - 'deploy/academy/worker-loop.rb'
@@ -337,7 +338,7 @@ jobs:
           test ! -e "$JUDGE0_BOX_ROOT/0"
           test -f "$JUDGE0_SLOT_DIR/0.lock"
           test ! -s "$JUDGE0_SLOT_DIR/0.lock"
-          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 53; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected infrastructure error" unless Submission.unscoped.where(status_id: 13).count == 1; puts "PASS: 53 persisted rows, rejected requests created no jobs, queue drained"'
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 56; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected infrastructure error" unless Submission.unscoped.where(status_id: 13).count == 1; puts "PASS: 56 persisted rows, rejected requests created no jobs, queue drained"'
           echo 'RINZLER SECURITY BASELINE ACCEPTANCE: PASS'
       - name: Upload disposable worker log
         if: always()
