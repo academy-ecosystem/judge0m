@@ -263,7 +263,7 @@ class IsolateJob < ApplicationJob
       process_status = $?
     end
 
-    compile_output = File.read(compile_output_file)
+    compile_output = academy_mode? ? File.binread(compile_output_file) : File.read(compile_output_file)
     compile_output = nil if compile_output.empty?
     submission.compile_output = compile_output
 
@@ -368,10 +368,10 @@ class IsolateJob < ApplicationJob
     metadata = get_metadata
     validate_isolate_result!(@run_status, metadata)
 
-    program_stdout = File.read(stdout_file)
+    program_stdout = academy_mode? ? File.binread(stdout_file) : File.read(stdout_file)
     program_stdout = nil if program_stdout.empty?
 
-    program_stderr = File.read(stderr_file)
+    program_stderr = academy_mode? ? File.binread(stderr_file) : File.read(stderr_file)
     program_stderr = nil if program_stderr.empty?
 
     submission.time = metadata[:time]
