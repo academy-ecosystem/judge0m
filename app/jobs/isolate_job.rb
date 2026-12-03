@@ -2,6 +2,7 @@ require_relative "../../lib/academy/sandbox_slots"
 require_relative "../../lib/academy/runtime_catalog"
 require_relative "../../lib/academy/submission_queue"
 require_relative "../../lib/academy/sandbox_files"
+require_relative "../../lib/academy/bounded_output"
 require_relative "../../lib/academy/sandbox_layout"
 require "tmpdir"
 require "fileutils"
@@ -246,15 +247,21 @@ class IsolateJob < ApplicationJob
     -E LANG -E LANGUAGE -E LC_ALL -E JUDGE0_HOMEPAGE -E JUDGE0_SOURCE_CODE -E JUDGE0_MAINTAINER -E JUDGE0_VERSION \
     #{sandbox_etc_mount} \
     --run \
-    -- /bin/bash $(basename #{compile_script}) > #{compile_output_file} \
+    -- /bin/bash $(basename #{compile_script}) \
     "
 
     puts "[#{DateTime.now}] Compiling submission #{submission.id}:"
     puts command.gsub(/\s+/, " ")
     puts
 
-    `#{command}`
-    process_status = $?
+    overflow = false
+    if academy_mode?
+      process_status, overflow = Academy::BoundedOutput.capture(command, stdin: "/dev/null",
+        stdout: compile_output_file, stderr: nil, bytes: Academy::BoundedOutput.limit(Config::MAX_MAX_FILE_SIZE))
+    else
+      `#{command} > #{compile_output_file}`
+      process_status = $?
+    end
 
     compile_output = File.read(compile_output_file)
     compile_output = nil if compile_output.empty?
@@ -275,9 +282,11 @@ class IsolateJob < ApplicationJob
       end
     end
 
-    return :success if process_status.success?
+    return :success if process_status.success? && !overflow
 
-    if metadata[:status] == "TO"
+    if overflow
+      submission.compile_output = "Compiler output limit exceeded."
+    elsif metadata[:status] == "TO"
       submission.compile_output = "Compilation time limit exceeded."
     end
 
@@ -333,15 +342,20 @@ class IsolateJob < ApplicationJob
     #{sandbox_etc_mount} \
     --run \
     -- /bin/bash $(basename #{run_script}) \
-    < #{stdin_file} > #{stdout_file} 2> #{stderr_file} \
     "
 
     puts "[#{DateTime.now}] Running submission #{submission.id}:"
     puts command.gsub(/\s+/, " ")
     puts
 
-    `#{command}`
-    @run_status = $?
+    @output_limit_exceeded = false
+    if academy_mode?
+      @run_status, @output_limit_exceeded = Academy::BoundedOutput.capture(command, stdin: stdin_file,
+        stdout: stdout_file, stderr: stderr_file, bytes: Academy::BoundedOutput.limit(submission.max_file_size))
+    else
+      `#{command} < #{stdin_file} > #{stdout_file} 2> #{stderr_file}`
+      @run_status = $?
+    end
 
     unless submission.is_project
       academy_mode? ? Academy::SandboxFiles.remove(run_script) : `sudo rm #{run_script}`
@@ -369,6 +383,10 @@ class IsolateJob < ApplicationJob
     submission.exit_signal = metadata[:exitsig].try(:to_i)
     submission.message = metadata[:message]
     submission.status = determine_status(metadata[:status], submission.exit_signal)
+    if academy_mode? && @output_limit_exceeded
+      submission.status = Status.nzec
+      submission.message = "Execution output limit exceeded"
+    end
 
     # After adding support for compiler_options and command_line_arguments
     # status "Exec Format Error" will no longer occur because compile and run
