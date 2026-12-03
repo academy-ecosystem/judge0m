@@ -15,6 +15,10 @@ on:
       - 'tests/academy/crash_smoke.py'
       - 'tests/academy/reconcile_crash.rb'
       - 'tests/academy/classroom_load.py'
+      - 'tests/academy/security_acceptance.py'
+      - 'app/models/submission.rb'
+      - 'lib/academy/sandbox_slots.rb'
+      - 'lib/academy/sandbox_layout.rb'
       - 'lib/academy/worker_guard.rb'
       - 'lib/academy/submission_queue.rb'
       - 'deploy/academy/worker-loop.rb'
@@ -320,6 +324,21 @@ jobs:
           test ! -s "$JUDGE0_SLOT_DIR/0.lock"
           bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 45; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected load status" unless Submission.unscoped.order(id: :desc).limit(16).pluck(:status_id).all? { |status| status == 3 }; puts "PASS: 16 successful load jobs, 45 persisted rows, empty queue"'
           echo 'RINZLER CLASSROOM LOAD ACCEPTANCE: PASS'
+          # Security baseline: only controlled programs in the hosted VM.
+          export RINZLER_SECURITY_CANARY=disposable-fixture-only
+          start_recovery_api 1
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-security-worker.log" 2>&1 &
+          worker_pid=$!
+          RINZLER_SECURITY_ACCEPTANCE=controlled-fixtures python3 tests/academy/security_acceptance.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test -f "$JUDGE0_SLOT_DIR/0.lock"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 53; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected infrastructure error" unless Submission.unscoped.where(status_id: 13).count == 1; puts "PASS: 53 persisted rows, rejected requests created no jobs, queue drained"'
+          echo 'RINZLER SECURITY BASELINE ACCEPTANCE: PASS'
       - name: Upload disposable worker log
         if: always()
         uses: actions/upload-artifact@v4
@@ -335,4 +354,5 @@ jobs:
             ${{ runner.temp }}/rinzler-reconciled-worker.log
             ${{ runner.temp }}/rinzler-load-worker.log
             ${{ runner.temp }}/rinzler-load-report.json
+            ${{ runner.temp }}/rinzler-security-worker.log
           if-no-files-found: ignore
