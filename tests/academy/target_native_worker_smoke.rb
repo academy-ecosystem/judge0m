@@ -12,9 +12,34 @@ abort "unexpected database connection" unless
   ActiveRecord::Base.connection.select_value("SELECT current_user") == "rinzler_acceptance" &&
   ENV["POSTGRES_HOST"] == "127.0.0.1" && ENV["PORT"] == "2359" &&
   ENV["MAX_QUEUE_SIZE"] == "16" && ENV["JUDGE0_BOX_COUNT"] == "1"
-abort "pinned source and dependency manifest required" unless
-  File.file?("/opt/rinzler-reviewed-stage/SOURCE_REVISION") &&
-  File.read("/opt/rinzler-reviewed-stage/SOURCE_REVISION").strip == "2c0e22905b4c54fbd47d3aa5c369368ee86ce460"
+# The staging package intentionally has mode 0700 and belongs to root.
+# Publish only its non-secret revision marker in the installed application base.
+require "digest"
+def reviewed_file?(path)
+  info = File.lstat(path)
+  info.file? && info.uid.zero? && (info.mode & 0o022).zero? && File.readable?(path)
+rescue SystemCallError
+  false
+end
+
+base = "/opt/rinzler-acceptance"
+marker = File.join(base, "SOURCE_REVISION")
+abort "installed source revision marker missing or invalid" unless
+  reviewed_file?(marker) &&
+  File.read(marker).strip == "2c0e22905b4c54fbd47d3aa5c369368ee86ce460"
+
+expected = {
+  "Gemfile.academy" => "b97c4c223949bb1da4a57c6759ba29f5537d1cdb76a017ca222d8cebc323d526",
+  "Gemfile.academy.lock" => "b7dbc8910043c3c71101d015a4820137cbb589c9b1ff5fa381672c3bc5c9e77b"
+}
+%w[api worker].each do |tree|
+  expected.each do |name, digest|
+    path = File.join(base, tree, name)
+    abort "installed dependency verification failed: #{tree}/#{name}" unless
+      reviewed_file?(path) && Digest::SHA256.file(path).hexdigest == digest
+  end
+end
+puts "PASS: installed revision marker and both dependency manifests verified"
 abort "wrong database or admission mode" unless ENV["POSTGRES_DB"] == "rinzler_acceptance" &&
   ENV["RINZLER_VM_TEST_ONLY"] == "1" && ENV["RINZLER_USER_CODE_ENABLED"] == "0" &&
   ENV["JUDGE0_RUNTIME_CATALOG"] == "academy"
