@@ -303,8 +303,10 @@ jobs:
           bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 29; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected interrupted count" unless Submission.unscoped.where(status_id: 13).count == 1; puts "PASS: 29 persisted submissions, one reconciled error, queue drained"'
           rm -f -- "$RUNNER_TEMP/rinzler-crash-state.json"
           echo 'RINZLER CRASH RECONCILIATION ACCEPTANCE: PASS'
-          # Classroom baseline: one worker, four outstanding jobs, concurrent
-          # clients retry explicit queue-full responses with bounded backoff.
+          # Classroom acceptance: sixteen concurrent clients and sixteen
+          # outstanding jobs, with one execution slot. Earlier recovery tests
+          # intentionally retain their four-job capacity.
+          export MAX_QUEUE_SIZE=16
           start_recovery_api 1
           bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-load-worker.log" 2>&1 &
           worker_pid=$!
@@ -316,7 +318,7 @@ jobs:
           test ! -e "$JUDGE0_BOX_ROOT/0"
           test -f "$JUDGE0_SLOT_DIR/0.lock"
           test ! -s "$JUDGE0_SLOT_DIR/0.lock"
-          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 94; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected load status" unless Submission.unscoped.order(id: :desc).limit(65).pluck(:status_id).all? { |status| status == 3 }; puts "PASS: 65 successful load jobs, 94 persisted rows, empty queue"'
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 45; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected load status" unless Submission.unscoped.order(id: :desc).limit(16).pluck(:status_id).all? { |status| status == 3 }; puts "PASS: 16 successful load jobs, 45 persisted rows, empty queue"'
           echo 'RINZLER CLASSROOM LOAD ACCEPTANCE: PASS'
       - name: Upload disposable worker log
         if: always()
