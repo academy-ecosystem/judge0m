@@ -123,3 +123,11 @@ Promotion sequence:
 5. Record signed-off target acceptance and rollback evidence, then publish the intended closed-admission Alpha 1 release. Enable boot startup only after reviewed restart/recovery acceptance. Opening student admission and the private Velox/The Grid bridge require their own approval.
 
 No production services have been changed. The host-inventory tool is a preparation step; its PASS result alone never authorizes provisioning.
+
+## Updated target decision — existing Velox VPS
+
+The project owner selected the current VPS for controlled Alpha 1 testing and later local The Grid integration. This changes the earlier separate-VM deployment plan for this testing stage. The successful hosted rehearsal and pinned engine remain unchanged. The new compatibility inventory workflow checks available resources, named ports, installed runtimes and Isolate service/configuration on the existing self-hosted runner, without reading credentials or changing host services.
+
+Use the existing host toolchains and infrastructure wherever compatible. Keep the existing fixed-fixture QA instance and Trainer routes operational. A new persistent database/login and a local authenticated API endpoint are required; do not overwrite existing data or reuse QA credentials. An existing Isolate pool cannot be concurrently shared by independently scheduled workers. Review actual pool/lock/cgroup ownership before deciding whether to reuse the existing worker in a controlled maintenance window or use a genuinely independent test execution environment. Do not bypass the dedicated-host installer's existing QA guard; a reviewed shared-host deployment path must be prepared from the inventory. Begin with controlled fixtures only, one worker and queue capacity sixteen. Student-provided arbitrary code remains outside this shared-host test scope until the isolation boundary is validated. No additional VM purchase is required for these controlled compatibility tests.
+
+The compatibility inventory is the first step, not evidence of installed Alpha 1 or permission to interrupt running services. No host configuration has yet been changed.
