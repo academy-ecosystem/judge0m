@@ -1,0 +1,31 @@
+[Unit]
+Description=Rinzler Alpha 1 acceptance API (closed admission)
+After=network.target
+ConditionPathExists=/etc/rinzler-acceptance/acceptance.env
+
+[Service]
+Type=simple
+User=rinzler-api
+Group=rinzler-api
+WorkingDirectory=/opt/rinzler-acceptance/api
+EnvironmentFile=/etc/rinzler-acceptance/acceptance.env
+Environment=PATH=/opt/rinzler-acceptance/ruby/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=BUNDLE_PATH=/opt/rinzler-acceptance/bundle
+Environment=HOME=/var/lib/rinzler-acceptance-api
+UMask=0077
+StateDirectory=rinzler-acceptance-api
+StateDirectoryMode=0700
+RuntimeDirectory=rinzler-acceptance-api
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/python3 /opt/rinzler-acceptance/api/deploy/academy/acceptance-preflight.py --config-only
+ExecStart=/bin/bash /opt/rinzler-acceptance/api/deploy/academy/run-api.sh
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+KillMode=mixed
+TimeoutStopSec=45s
+Restart=no
+
+[Install]
+WantedBy=multi-user.target
