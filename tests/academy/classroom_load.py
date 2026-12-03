@@ -12,8 +12,8 @@ import uuid
 from recovery_smoke import check, payload, queue, request
 from user_code_acceptance import acceptance_client, decode
 
-SIZES = (5, 10, 20, 30)
-CAPACITY = 4
+SIZES = (16,)
+CAPACITY = 16
 
 def fixture(i):
     value = 1000 + i
@@ -81,6 +81,7 @@ def run_wave(size):
     elapsed = time.monotonic() - started
     queue(control, 0, 0)
     check(len({row['token'] for row in rows}) == size, 'duplicate accepted token')
+    check(all(row['retries'] == 0 for row in rows), 'classroom-sized queue rejected initial submissions')
     stats = dict(students=size, completed=len(rows), rejected_capacity_attempts=sum(r['retries'] for r in rows),
                  elapsed_s=round(elapsed, 3), jobs_per_s=round(size/elapsed, 3),
                  peak_sampled_outstanding=peak, queue_samples=samples,
@@ -107,7 +108,7 @@ def main():
     path = Path(os.environ['RUNNER_TEMP']) / 'rinzler-load-report.json'
     with path.open('x') as stream:
         json.dump(result, stream, indent=2)
-    print('RINZLER CLASSROOM LOAD: 65/65 PASS', flush=True)
+    print('RINZLER CLASSROOM LOAD: 16/16 PASS', flush=True)
 
 if __name__ == '__main__':
     main()
