@@ -1,0 +1,40 @@
+# Rinzler Alpha 1 Candidate — deployment acceptance
+
+Status: source candidate frozen; hosted baseline accepted; permanent host and Trainer integration not accepted.
+
+## Frozen source evidence
+
+- Candidate branch: `release/rinzler-alpha.1-candidate`.
+- Exact accepted execution revision: `7f695efa3cfb79049b93368bdf3deed99f0cae6f`.
+- [Hosted acceptance 47111307099](https://github.com/academy-ecosystem/rinzler/actions/runs/47111307099): PASS. Four capture unit tests, 19 API rejection checks, 11 security execution fixtures, 16 simultaneous clients, crash containment/reconciliation and all preceding regression scenarios. 56 persisted rows, empty queue, clean slot and service shutdown. Classroom wave 10.981 s, zero retries, admission p95 0.196 s, end-to-end p95 10.652 s.
+- Native runtime version remains `1.13.1-rinzler.dev.8`; the Alpha 1 Candidate label identifies the reviewed source snapshot, not an already published release or deployed version.
+- The accepted run retained logs and load report (artifact 15723386684), but not its resolved dependency lockfile. A follow-up integrated CI retains the exact lockfile on success. A deployable revision must be pinned to that successful follow-up commit and its own reviewed artifact, not assumed interchangeable with the frozen source snapshot.
+
+## Dedicated host candidate
+
+| Component | Selected starting configuration |
+| --- | --- |
+| Host | Separate reviewed AMD64 Ubuntu 24.04 VM, suggested 4 vCPU / 8 GiB / 50 GiB, subject to resource review |
+| API | 127.0.0.1:2359, dedicated non-root service account |
+| Worker | Single separate non-root account, exclusive Isolate 2.7 pool, one slot |
+| PostgreSQL | Dedicated database and login rinzler_acceptance, loopback |
+| Redis | Separate authenticated loopback instance, port 6381 |
+| Runtime | Ruby 3.4, reviewed dependency lockfile, Python 3.14.10 / Java 21 / GCC 13 C++17 |
+| Queue | 16 outstanding including running; one active execution |
+| Admission | Closed, RINZLER_USER_CODE_ENABLED=0 |
+| Limits | CPU 3 s default / 8 s maximum; wall 8 s default / 15 s maximum; memory 393216 KiB maximum; file maximum 2048 KiB; capture at most 64 KiB per stream |
+| Existing QA | Port 2358, database, credentials, Isolate pool and Trainer routes unchanged |
+
+Keep the native VM acceptance gate. Do not copy any existing QA credentials. Do not place an execution worker on the shared Academy host or expose its API to the public internet as part of this candidate. Service accounts must not have sudo; review Isolate's required privilege boundary separately.
+
+## Gates for promotion
+
+1. Confirm a successful follow-up integrated CI, obtain its exact lockfile artifact, review dependencies and hashes, pin source revision and lockfile. Preserve the frozen baseline branch. 
+2. Select the separate target VM. Review resource budget, OS, runtimes, cgroup delegation, Isolate configuration, mount surface, account permissions, network policy and persistent storage.
+3. Generate fresh credentials with deploy/academy/prepare-acceptance.py, review configuration and provision only the new instance. Preflight now expects queue 16 and five distinct credentials. The generator and validator do not provision services.
+4. Prepare and verify dedicated service units, startup/stop policies and writable state paths. Keep admission closed; verify database identity, registry, API binding, rejected writes and worker startup/stop. No automatic replay of interrupted jobs.
+5. On the reviewed target, repeat trusted functional, classroom and isolation checks. Record actual process limits, compiler resource bounds, filesystem and network isolation, request-body limits and recovery procedure; the hosted baseline alone does not establish these properties.
+6. Only after target security approval, establish a private server-to-server Trainer bridge with credentials held server-side and explicit ownership/rate limits. Test with controlled packages, preserve the current Trainer deployment and rollback.
+7. Promote to an actual alpha release when the intended scope passes. Student-code admission requires separate approval.
+
+No host has been provisioned and no production services have been changed by creating this candidate.
