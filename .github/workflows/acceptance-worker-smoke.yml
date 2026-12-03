@@ -20,6 +20,7 @@ on:
       - 'lib/academy/sandbox_slots.rb'
       - 'lib/academy/sandbox_layout.rb'
       - 'lib/academy/bounded_output.rb'
+      - 'tests/academy/bounded_output_test.rb'
       - 'lib/academy/worker_guard.rb'
       - 'lib/academy/submission_queue.rb'
       - 'deploy/academy/worker-loop.rb'
@@ -107,6 +108,8 @@ jobs:
           bundler-cache: false
       - run: bundle lock
       - run: bundle install
+      - name: Bounded capture byte-level regression
+        run: bundle exec ruby tests/academy/bounded_output_test.rb
       - name: Build pinned Isolate on disposable GitHub VM
         shell: bash
         run: |
