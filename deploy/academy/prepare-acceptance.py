@@ -48,7 +48,7 @@ DEFAULTS = {
 
 def build_environment():
     env = dict(preflight.REQUIRED, **DEFAULTS)
-    for key in (*preflight.SECRETS, 'AUTHZ_TOKEN'):
+    for key in preflight.SECRETS:
         env[key] = secrets.token_hex(48 if key == 'SECRET_KEY_BASE' else 32)
     if preflight.validate(env):
         raise RuntimeError('generated configuration failed validation')
@@ -81,9 +81,10 @@ class GeneratorTests(unittest.TestCase):
         first, second = build_environment(), build_environment()
         self.assertEqual(preflight.validate(first), [])
         self.assertEqual(first['RINZLER_USER_CODE_ENABLED'], '0')
-        for key in (*preflight.SECRETS, 'AUTHZ_TOKEN'):
+        self.assertEqual(first['MAX_QUEUE_SIZE'], '16')
+        for key in preflight.SECRETS:
             self.assertNotEqual(first[key], second[key])
-        self.assertEqual(len({first[key] for key in (*preflight.SECRETS, 'AUTHZ_TOKEN')}), 5)
+        self.assertEqual(len({first[key] for key in preflight.SECRETS}), 5)
 
     def test_private_output_and_no_overwrite(self):
         with tempfile.TemporaryDirectory() as root:
