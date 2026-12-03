@@ -146,6 +146,30 @@ identity() {
   test "$pid" -gt 1
   test "$(ps -o uid= -p "$pid" | tr -d ' ')" = "$(id -u "$2")"
 }
+verify_clean_slot() {
+  # Inspect as the actual worker. The operator cannot traverse the 0700 slot
+  # directory, and a negative test under that identity could silently pass.
+  sudo -u rinzler-worker -- /bin/bash -euo pipefail -c '
+    slots=/var/lib/rinzler-acceptance/slots
+    boxroot=/var/lib/isolate-acceptance
+    marker="$slots/0.lock"
+    fail() { printf "FAIL: %s\n" "$1" >&2; exit 1; }
+    [[ -d "$slots" && ! -L "$slots" && -r "$slots" && -w "$slots" && -x "$slots" ]] || fail "worker slot directory inaccessible"
+    [[ "$(stat -c "%u:%a" "$slots")" == "$(id -u):700" ]] || fail "slot directory ownership or mode"
+    [[ -d "$boxroot" && ! -L "$boxroot" && -r "$boxroot" && -x "$boxroot" ]] || fail "box root inaccessible"
+    [[ ! -e "$boxroot/0" && ! -L "$boxroot/0" ]] || fail "sandbox remains after shutdown"
+    [[ -f "$marker" && ! -L "$marker" && -r "$marker" ]] || fail "slot marker missing or inaccessible"
+    [[ "$(stat -c "%u:%a" "$marker")" == "$(id -u):600" ]] || fail "slot marker ownership or mode"
+    [[ "$(stat -c "%s" "$marker")" == 0 ]] || fail "slot marker remains dirty"
+    printf "PASS: worker-owned private slot verified clean, sandbox absent\n"
+  '
+  # Independently confirm the directory really is private to the worker.
+  if sudo -u rinzler-api -- test -x /var/lib/rinzler-acceptance/slots; then
+    echo "FAIL: API account can traverse private worker slots" >&2
+    return 1
+  fi
+  echo "PASS: API account cannot traverse worker slot directory"
+}
 start_api
 identity "$api" rinzler-api
 python3 tests/academy/systemd_closed_api.py empty
@@ -154,9 +178,7 @@ sudo systemctl is-active --quiet "$worker"
 identity "$worker" rinzler-worker
 rails_operator native runner tests/academy/native_worker_smoke.rb
 sudo systemctl stop "$worker"
-test ! -e /var/lib/isolate-acceptance/0
-test -f /var/lib/rinzler-acceptance/slots/0.lock
-test ! -s /var/lib/rinzler-acceptance/slots/0.lock
+verify_clean_slot
 rails_operator enqueue runner /opt/rinzler-rehearsal-fixtures/systemd_queue_rehearsal.rb
 sudo systemctl stop "$api"
 start_api
@@ -166,7 +188,6 @@ rails_operator drain runner /opt/rinzler-rehearsal-fixtures/systemd_queue_rehear
 python3 tests/academy/systemd_closed_api.py completed
 sudo env RINZLER_DEDICATED_VM_APPROVED=1 bash deploy/academy/install-alpha1.sh stop
 test -z "$(ss -H -ltn 'sport = :2359')"
-test ! -e /var/lib/isolate-acceptance/0
-test ! -s /var/lib/rinzler-acceptance/slots/0.lock
+verify_clean_slot
 rails_operator verify runner /opt/rinzler-rehearsal-fixtures/systemd_queue_rehearsal.rb
 echo 'RINZLER SYSTEMD DEPLOYMENT REHEARSAL: PASS (7 native fixtures, 16 durable jobs, closed API, rollback)'
