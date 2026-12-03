@@ -17,7 +17,7 @@ REQUIRED = {
     'REDIS_HOST': '127.0.0.1',
     'REDIS_PORT': '6381',
     'JUDGE0_ENABLED_LANGUAGE_IDS': '1401,1501,1701',
-    'MAX_QUEUE_SIZE': '4',
+    'MAX_QUEUE_SIZE': '16',
     'JUDGE0_BOX_COUNT': '1',
     'ENABLE_NETWORK': 'false',
     'ALLOW_ENABLE_NETWORK': 'false',
@@ -27,7 +27,7 @@ REQUIRED = {
     'ENABLE_COMPILER_OPTIONS': 'false',
     'ENABLE_COMMAND_LINE_ARGUMENTS': 'false',
 }
-SECRETS = ('AUTHN_TOKEN', 'SECRET_KEY_BASE', 'POSTGRES_PASSWORD', 'REDIS_PASSWORD')
+SECRETS = ('AUTHN_TOKEN', 'AUTHZ_TOKEN', 'SECRET_KEY_BASE', 'POSTGRES_PASSWORD', 'REDIS_PASSWORD')
 BINARIES = (
     '/usr/local/judge0m/python/3.14.10/bin/python3.14',
     '/usr/lib/jvm/java-21-openjdk-amd64/bin/java',
@@ -38,7 +38,7 @@ BINARIES = (
 def validate(env):
     errors = [key + ': expected dedicated acceptance setting'
               for key, value in REQUIRED.items() if env.get(key) != value]
-    for key in ('RINZLER_API_ONLY', 'RINZLER_HOST_QA'):
+    for key in ('RINZLER_API_ONLY', 'RINZLER_HOST_QA', 'RINZLER_HOST_QA_GROUPS'):
         if env.get(key, '0') != '0':
             errors.append(key + ': existing QA mode forbidden')
     for key in SECRETS:
@@ -50,10 +50,12 @@ def validate(env):
     for key in ('JUDGE0_SLOT_DIR', 'JUDGE0_BOX_ROOT'):
         raw = env.get(key, '')
         p = Path(raw)
-        if not p.is_absolute() or p == Path('/') or '..' in p.parts or p.is_relative_to(Path('/opt/rinzler-qa-live')):
+        if not p.is_absolute() or p == Path('/') or str(p) != raw or '..' in p.parts or p.is_relative_to(Path('/opt/rinzler-qa-live')):
             errors.append(key + ': dedicated absolute path required')
-    if env.get('JUDGE0_SLOT_DIR') == env.get('JUDGE0_BOX_ROOT'):
-        errors.append('slot and box directories must be distinct')
+    slots = Path(env.get('JUDGE0_SLOT_DIR', ''))
+    boxes = Path(env.get('JUDGE0_BOX_ROOT', ''))
+    if slots.is_relative_to(boxes) or boxes.is_relative_to(slots):
+        errors.append('slot and box directories must be distinct and non-nested')
     return errors
 
 def inspect_host(env):
@@ -85,7 +87,7 @@ def inspect_host(env):
 
 class ConfigTests(unittest.TestCase):
     def fixture(self):
-        return dict(REQUIRED, AUTHN_TOKEN='a'*32, SECRET_KEY_BASE='b'*64,
+        return dict(REQUIRED, AUTHN_TOKEN='a'*32, AUTHZ_TOKEN='e'*32, SECRET_KEY_BASE='b'*64,
                     POSTGRES_PASSWORD='c'*32, REDIS_PASSWORD='d'*32,
                     JUDGE0_SLOT_DIR='/var/lib/rinzler-acceptance/slots',
                     JUDGE0_BOX_ROOT='/var/lib/isolate-acceptance')
