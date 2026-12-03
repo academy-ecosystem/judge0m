@@ -14,6 +14,7 @@ on:
       - 'tests/academy/recovery_smoke.py'
       - 'tests/academy/crash_smoke.py'
       - 'tests/academy/reconcile_crash.rb'
+      - 'tests/academy/classroom_load.py'
       - 'lib/academy/worker_guard.rb'
       - 'lib/academy/submission_queue.rb'
       - 'deploy/academy/worker-loop.rb'
@@ -302,6 +303,21 @@ jobs:
           bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 29; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected interrupted count" unless Submission.unscoped.where(status_id: 13).count == 1; puts "PASS: 29 persisted submissions, one reconciled error, queue drained"'
           rm -f -- "$RUNNER_TEMP/rinzler-crash-state.json"
           echo 'RINZLER CRASH RECONCILIATION ACCEPTANCE: PASS'
+          # Classroom baseline: one worker, four outstanding jobs, concurrent
+          # clients retry explicit queue-full responses with bounded backoff.
+          start_recovery_api 1
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-load-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/classroom_load.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test -f "$JUDGE0_SLOT_DIR/0.lock"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 94; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected load status" unless Submission.unscoped.order(id: :desc).limit(65).pluck(:status_id).all? { |status| status == 3 }; puts "PASS: 65 successful load jobs, 94 persisted rows, empty queue"'
+          echo 'RINZLER CLASSROOM LOAD ACCEPTANCE: PASS'
       - name: Upload disposable worker log
         if: always()
         uses: actions/upload-artifact@v4
@@ -315,4 +331,6 @@ jobs:
             ${{ runner.temp }}/rinzler-crash-worker.log
             ${{ runner.temp }}/rinzler-crash-restart.log
             ${{ runner.temp }}/rinzler-reconciled-worker.log
+            ${{ runner.temp }}/rinzler-load-worker.log
+            ${{ runner.temp }}/rinzler-load-report.json
           if-no-files-found: ignore
