@@ -11,6 +11,9 @@ on:
       - 'config/puma.rb'
       - 'app/controllers/submissions_controller.rb'
       - 'tests/academy/user_code_acceptance.py'
+      - 'tests/academy/recovery_smoke.py'
+      - 'lib/academy/submission_queue.rb'
+      - 'deploy/academy/worker-loop.rb'
       - 'app/jobs/isolate_job.rb'
       - 'tests/academy/native_worker_smoke.rb'
       - 'deploy/academy/build-python.sh'
@@ -208,6 +211,54 @@ jobs:
           test ! -s "$JUDGE0_SLOT_DIR/0.lock"
           echo 'PASS: worker shutdown and clean sandbox slot'
           echo 'RINZLER NATIVE WORKER TRUSTED SMOKE: PASS'
+          # Recovery scenario: start with both services stopped and a clean slot.
+          export RINZLER_ACCEPTANCE_URL=http://127.0.0.1:2359
+          export RINZLER_ACCEPTANCE_TOKEN_FILE="$token_file"
+          start_recovery_api() {
+            local admission="$1" ready=0
+            RINZLER_USER_CODE_ENABLED="$admission" bash deploy/academy/run-api.sh >> "$RUNNER_TEMP/rinzler-recovery-api.log" 2>&1 &
+            api_pid=$!
+            for i in {1..60}; do
+              if ! kill -0 "$api_pid" 2>/dev/null; then break; fi
+              if [[ "$(curl --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:2359/languages || true)" == 401 ]]; then
+                ready=1
+                break
+              fi
+              sleep 1
+            done
+            test "$ready" = 1
+            test "$(ss -H -ltn 'sport = :2359' | awk '{print $4}' | sort -u)" = '127.0.0.1:2359'
+          }
+          stop_recovery_api() {
+            local code=0
+            kill -TERM "$api_pid"
+            wait "$api_pid" || code=$?
+            api_pid=
+            [[ "$code" == 0 || "$code" == 143 ]]
+            for i in {1..15}; do
+              if [[ -z "$(ss -H -ltn 'sport = :2359')" ]]; then break; fi
+              sleep 1
+            done
+            test -z "$(ss -H -ltn 'sport = :2359')"
+          }
+          start_recovery_api 1
+          python3 tests/academy/recovery_smoke.py enqueue
+          stop_recovery_api
+          start_recovery_api 0
+          python3 tests/academy/recovery_smoke.py pending
+          bash deploy/academy/run-worker.sh >> "$RUNNER_TEMP/rinzler-recovery-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/recovery_smoke.py drain
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test -f "$JUDGE0_SLOT_DIR/0.lock"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 19; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; puts "PASS: 19 persisted submissions, no extra jobs"'
+          rm -f -- "$RUNNER_TEMP/rinzler-recovery-state.json"
+          echo 'RINZLER RESTART AND QUEUE BACKPRESSURE ACCEPTANCE: PASS'
       - name: Upload disposable worker log
         if: always()
         uses: actions/upload-artifact@v4
@@ -216,4 +267,6 @@ jobs:
           path: |
             ${{ runner.temp }}/rinzler-worker.log
             ${{ runner.temp }}/rinzler-integrated-api.log
+            ${{ runner.temp }}/rinzler-recovery-api.log
+            ${{ runner.temp }}/rinzler-recovery-worker.log
           if-no-files-found: ignore
