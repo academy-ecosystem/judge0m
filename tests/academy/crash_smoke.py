@@ -9,7 +9,7 @@ import time
 import uuid
 
 from recovery_smoke import check, request, payload, queue, fetch
-from user_code_acceptance import acceptance_client
+from user_code_acceptance import acceptance_client, decode
 
 CASES = (
     (1401, "import time\nprint('crash-ready', flush=True)\ntime.sleep(12)\n", "crash-ready\n"),
@@ -21,7 +21,7 @@ def main():
           os.environ.get('RUNNER_ENVIRONMENT') == 'github-hosted' and
           os.environ.get('POSTGRES_DB') == 'rinzler_acceptance',
           'disposable hosted VM required')
-    check(len(sys.argv) in (2, 3) and sys.argv[1] in ('enqueue', 'kill', 'verify'), 'invalid phase')
+    check(len(sys.argv) in (2, 3) and sys.argv[1] in ('enqueue', 'kill', 'verify', 'resumed'), 'invalid phase')
     phase = sys.argv[1]
     client = acceptance_client(os.environ)
     state = Path(os.environ['RUNNER_TEMP']) / 'rinzler-crash-state.json'
@@ -67,6 +67,21 @@ def main():
                     continue
             time.sleep(.1)
         raise RuntimeError('did not observe active trusted fixture before deadline')
+    if phase == 'resumed':
+        deadline = time.monotonic() + 60
+        while True:
+            result = fetch(client, tokens[1])
+            if result['status']['id'] not in (1, 2):
+                break
+            check(time.monotonic() < deadline, 'resumed job timed out')
+            time.sleep(.25)
+        check(result['status']['id'] == 3 and result['exit_code'] == 0
+              and decode(result, 'stdout') == CASES[1][2], 'resumed job failed')
+        check(fetch(client, tokens[0])['status']['id'] == 13, 'interrupted job was replayed')
+        queue(client, 0, 0)
+        check(marker.read_text() == '' and not box.exists(), 'pool not clean after resumed job')
+        print('PASS: original pending job completed; interrupted token retains terminal error', flush=True)
+        return
     queue(client, 1, 1)
     check(fetch(client, tokens[0])['status']['id'] == 2, 'interrupted row was changed or retried')
     check(fetch(client, tokens[1])['status']['id'] == 1, 'pending row was consumed')
