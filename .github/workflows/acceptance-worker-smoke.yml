@@ -23,6 +23,7 @@ on:
       - 'tests/academy/bounded_output_test.rb'
       - 'deploy/academy/acceptance-preflight.py'
       - 'deploy/academy/prepare-acceptance.py'
+      - 'deploy/academy/systemd/**'
       - 'Gemfile.academy'
       - 'lib/academy/worker_guard.rb'
       - 'lib/academy/submission_queue.rb'
@@ -145,6 +146,8 @@ jobs:
           /usr/local/judge0m/python/3.14.10/bin/python3.14 --version
           /usr/lib/jvm/java-21-openjdk-amd64/bin/java -version
           /usr/bin/g++-13 --version
+      - name: Verify acceptance systemd unit templates
+        run: systemd-analyze verify deploy/academy/systemd/rinzler-acceptance-api.service deploy/academy/systemd/rinzler-acceptance-worker.service
       - name: Native worker fixtures and integrated loopback API acceptance
         shell: bash
         run: |
@@ -350,12 +353,20 @@ jobs:
           test ! -s "$JUDGE0_SLOT_DIR/0.lock"
           bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 56; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected infrastructure error" unless Submission.unscoped.where(status_id: 13).count == 1; puts "PASS: 56 persisted rows, rejected requests created no jobs, queue drained"'
           echo 'RINZLER SECURITY BASELINE ACCEPTANCE: PASS'
+      - name: Record tested dependency provenance
+        if: success()
+        run: |
+          printf '%s\n' "$GITHUB_SHA" > acceptance-source-revision.txt
+          sha256sum Gemfile.academy Gemfile.academy.lock > acceptance-dependencies.sha256
       - name: Retain tested dependency resolution
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: native-acceptance-lockfile
-          path: Gemfile.academy.lock
+          path: |
+            Gemfile.academy.lock
+            acceptance-source-revision.txt
+            acceptance-dependencies.sha256
           if-no-files-found: error
       - name: Upload disposable worker log
         if: always()
