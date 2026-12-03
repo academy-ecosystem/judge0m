@@ -1,0 +1,106 @@
+name: Rinzler Alpha 1 infrastructure and dependency review
+on:
+  push:
+    branches:
+      - dev/permanent-execution-acceptance
+    paths:
+      - 'deploy/academy/render-alpha1-infra.py'
+      - 'deploy/academy/audit-alpha1-gems.py'
+      - '.github/workflows/alpha1-infrastructure.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  infrastructure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate and render disposable config
+        run: |
+          set -euo pipefail
+          python3 deploy/academy/render-alpha1-infra.py --self-test
+          python3 deploy/academy/prepare-acceptance.py --output "$RUNNER_TEMP/alpha1-test-env"
+          python3 deploy/academy/render-alpha1-infra.py --env "$RUNNER_TEMP/alpha1-test-env/acceptance.env" --output "$RUNNER_TEMP/alpha1-test-infra"
+      - name: Exercise PostgreSQL and Redis on disposable runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          set -a
+          source "$RUNNER_TEMP/alpha1-test-env/acceptance.env"
+          set +a
+          echo "::add-mask::$POSTGRES_PASSWORD"
+          echo "::add-mask::$REDIS_PASSWORD"
+          # Synthetic credentials only; permit container users to read fixtures.
+          fixtures="$(mktemp -d)"
+          chmod 755 "$fixtures"
+          cp "$RUNNER_TEMP/alpha1-test-infra/"{postgresql.conf.fragment,pg_hba.conf,initialize-db.sql,redis.conf} "$fixtures/"
+          chmod 644 "$fixtures/"*
+          cleanup() {
+            docker rm -f rinzler-infra-pg rinzler-infra-redis >/dev/null 2>&1 || true
+            rm -rf -- "$fixtures"
+          }
+          trap cleanup EXIT
+          test -z "$(ss -H -ltn 'sport = :5432 or sport = :6381')"
+          docker run -d --name rinzler-infra-pg --network host \
+            -e POSTGRES_PASSWORD="$SECRET_KEY_BASE" \
+            -v "$fixtures/postgresql.conf.fragment:/etc/rinzler-postgres.conf:ro" \
+            -v "$fixtures/pg_hba.conf:/etc/rinzler-pg-hba.conf:ro" \
+            -v "$fixtures/initialize-db.sql:/docker-entrypoint-initdb.d/10-rinzler.sql:ro" \
+            postgres:16 -c config_file=/etc/rinzler-postgres.conf -c hba_file=/etc/rinzler-pg-hba.conf
+          docker run -d --name rinzler-infra-redis --network host \
+            -v "$fixtures/redis.conf:/etc/rinzler-redis.conf:ro" \
+            redis:7.2 redis-server /etc/rinzler-redis.conf --dir /data
+          ready=0
+          for i in {1..60}; do
+            if docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" rinzler-infra-pg psql -h 127.0.0.1 -U rinzler_acceptance -d rinzler_acceptance -Atqc 'SELECT 1' 2>/dev/null | grep -qx 1; then ready=1; break; fi
+            sleep 1
+          done
+          test "$ready" = 1
+          query() {
+            docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" rinzler-infra-pg psql -h 127.0.0.1 -U rinzler_acceptance -d rinzler_acceptance -v ON_ERROR_STOP=1 -Atqc "$1"
+          }
+          test "$(query 'SELECT current_user')" = rinzler_acceptance
+          test "$(query 'SELECT NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls) FROM pg_roles WHERE rolname=current_user')" = t
+          query 'CREATE TABLE acceptance_probe(id integer); INSERT INTO acceptance_probe VALUES (42);'
+          test "$(query 'SELECT id FROM acceptance_probe')" = 42
+          if docker exec -e PGPASSWORD=wrong rinzler-infra-pg psql -h 127.0.0.1 -U rinzler_acceptance -d rinzler_acceptance -Atqc 'SELECT 1' >/dev/null 2>&1; then exit 1; fi
+          if docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" rinzler-infra-pg psql -h 127.0.0.1 -U rinzler_acceptance -d postgres -Atqc 'SELECT 1' >/dev/null 2>&1; then exit 1; fi
+          test "$(ss -H -ltn 'sport = :5432' | awk '{print $4}' | sort -u)" = 127.0.0.1:5432
+          echo 'PASS: PostgreSQL loopback, dedicated identity, denied access and persistence operations'
+          test "$(docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" rinzler-infra-redis redis-cli -p 6381 ping)" = PONG
+          docker exec rinzler-infra-redis redis-cli -p 6381 ping | grep -q NOAUTH
+          test "$(ss -H -ltn 'sport = :6381' | awk '{print $4}' | sort -u)" = 127.0.0.1:6381
+          test "$(docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" rinzler-infra-redis redis-cli -p 6381 SET acceptance-probe 42)" = OK
+          test "$(docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" rinzler-infra-redis redis-cli -p 6381 GET acceptance-probe)" = 42
+          echo 'PASS: Redis loopback, required authentication and isolated data operations'
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4.13'
+          bundler-cache: false
+      - name: Fetch pinned lockfile
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/academy-ecosystem/rinzler/actions/artifacts/15732349667/zip > "$RUNNER_TEMP/accepted-dependencies.zip"
+          echo 'b4cbe874cf3c6669bda67b3328ffaf521e11f7dae24a83f475e3c4b14799ac9b  '"$RUNNER_TEMP/accepted-dependencies.zip" | sha256sum -c -
+          unzip -p "$RUNNER_TEMP/accepted-dependencies.zip" Gemfile.academy.lock > "$RUNNER_TEMP/Gemfile.academy.lock"
+      - name: Query OSV for exact resolved gem versions
+        run: python3 deploy/academy/audit-alpha1-gems.py "$RUNNER_TEMP/Gemfile.academy.lock" "$RUNNER_TEMP/alpha1-advisory-report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alpha1-advisory-report
+          path: ${{ runner.temp }}/alpha1-advisory-report.json
+          if-no-files-found: warn
