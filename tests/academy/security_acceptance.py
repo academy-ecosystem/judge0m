@@ -95,10 +95,19 @@ def main():
             allowed=(7, 8, 9, 10, 11, 12), max_file_size=4)
     output = execute(client, 'stdout size bounded',
                      "import sys\nsys.stdout.write('x' * 8192)\nsys.stdout.flush()\n",
-                     allowed=(7, 8, 9, 10, 11, 12), max_file_size=4)
-    check(len(decode(output, 'stdout').encode()) <= 4096, 'stdout exceeded limit')
+                     allowed=(11,), max_file_size=4)
+    check(len(decode(output, 'stdout').encode()) == 4096, 'stdout prefix size incorrect')
+    output = execute(client, 'stderr size bounded',
+                     "import sys\nsys.stderr.write('x' * 8192)\nsys.stderr.flush()\n",
+                     allowed=(11,), max_file_size=4)
+    check(len(decode(output, 'stderr').encode()) == 4096, 'stderr prefix size incorrect')
+    execute(client, 'exact output limit accepted', "import sys\nsys.stdout.write('x' * 4096)\n", 'x' * 4096, max_file_size=4)
+    output = execute(client, 'merged output bounded',
+                     "import sys\nsys.stdout.write('a' * 3000)\nsys.stderr.write('b' * 3000)\n",
+                     allowed=(11,), max_file_size=4, redirect_stderr_to_stdout=True)
+    check(len(decode(output, 'stdout').encode()) == 4096, 'merged output prefix size incorrect')
     execute(client, 'worker remains healthy after limits', CASE[1], CASE[2])
-    print('RINZLER SECURITY BASELINE: PASS (19 rejection checks, 8 executed fixtures)', flush=True)
+    print('RINZLER SECURITY BASELINE: PASS (19 rejection checks, 11 executed fixtures)', flush=True)
 
 if __name__ == '__main__':
     main()
