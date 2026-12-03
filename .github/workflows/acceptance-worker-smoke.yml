@@ -181,9 +181,21 @@ jobs:
             RINZLER_ACCEPTANCE_TOKEN_FILE="$token_file" \
             python3 tests/academy/user_code_acceptance.py
           kill -TERM "$api_pid"
-          wait "$api_pid"
+          # Puma may exit with 128 + SIGTERM (143) after an explicit stop.
+          # Preserve any other failure and still verify the listener is gone.
+          api_exit=0
+          wait "$api_pid" || api_exit=$?
           api_pid=
+          if [[ "$api_exit" != 0 && "$api_exit" != 143 ]]; then
+            echo "Unexpected API shutdown status: $api_exit" >&2
+            exit 1
+          fi
+          for i in {1..15}; do
+            if [[ -z "$(ss -H -ltn 'sport = :2359')" ]]; then break; fi
+            sleep 1
+          done
           test -z "$(ss -H -ltn 'sport = :2359')"
+          echo "PASS: API stopped (exit $api_exit), loopback listener closed"
           kill -0 "$worker_pid"
           bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 15; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; puts "PASS: eight API submissions persisted, queue drained"'
           echo 'PASS: integrated loopback API stopped; admission closed'
