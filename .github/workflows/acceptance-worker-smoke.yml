@@ -12,6 +12,8 @@ on:
       - 'app/controllers/submissions_controller.rb'
       - 'tests/academy/user_code_acceptance.py'
       - 'tests/academy/recovery_smoke.py'
+      - 'tests/academy/crash_smoke.py'
+      - 'lib/academy/worker_guard.rb'
       - 'lib/academy/submission_queue.rb'
       - 'deploy/academy/worker-loop.rb'
       - 'app/jobs/isolate_job.rb'
@@ -259,6 +261,29 @@ jobs:
           bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 19; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; puts "PASS: 19 persisted submissions, no extra jobs"'
           rm -f -- "$RUNNER_TEMP/rinzler-recovery-state.json"
           echo 'RINZLER RESTART AND QUEUE BACKPRESSURE ACCEPTANCE: PASS'
+          # Last scenario deliberately leaves an interrupted box quarantined.
+          # The entire disposable VM is discarded; no auto-clean or retry.
+          start_recovery_api 1
+          python3 tests/academy/crash_smoke.py enqueue
+          stop_recovery_api
+          start_recovery_api 0
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-crash-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/crash_smoke.py kill "$worker_pid"
+          crash_exit=0
+          wait "$worker_pid" || crash_exit=$?
+          worker_pid=
+          test "$crash_exit" = 137
+          python3 tests/academy/crash_smoke.py verify
+          restart_exit=0
+          timeout 30s bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-crash-restart.log" 2>&1 || restart_exit=$?
+          test "$restart_exit" = 1
+          grep -q 'Recovery required:' "$RUNNER_TEMP/rinzler-crash-restart.log"
+          python3 tests/academy/crash_smoke.py verify
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 21; abort "unexpected queue" unless Submission.unscoped.where(status_id: 1).count == 1 && Submission.unscoped.where(status_id: 2).count == 1; puts "PASS: crash preserves one running and one pending job"'
+          stop_recovery_api
+          rm -f -- "$RUNNER_TEMP/rinzler-crash-state.json"
+          echo 'RINZLER CRASH CONTAINMENT ACCEPTANCE: PASS'
       - name: Upload disposable worker log
         if: always()
         uses: actions/upload-artifact@v4
@@ -269,4 +294,6 @@ jobs:
             ${{ runner.temp }}/rinzler-integrated-api.log
             ${{ runner.temp }}/rinzler-recovery-api.log
             ${{ runner.temp }}/rinzler-recovery-worker.log
+            ${{ runner.temp }}/rinzler-crash-worker.log
+            ${{ runner.temp }}/rinzler-crash-restart.log
           if-no-files-found: ignore
