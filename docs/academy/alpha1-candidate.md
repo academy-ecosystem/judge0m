@@ -98,3 +98,28 @@ The retest inspects the slot as rinzler-worker, explicitly checks directory owne
 Run [47169211855](https://github.com/academy-ecosystem/rinzler/actions/runs/47169211855) passed 7/7 native cases, worker-owned clean slot inspection, denial of API access to private slots, capacity rejection of the seventeenth job, and preservation of sixteen pending rows across API restart. The worker log shows execution of submission IDs 8 through 23 after restarting; the observer timed out after 120 seconds. Terminal status and output verification did not complete. The evidence suggests stale Active Record query-cache results in the long-lived Rails runner; it does not yet prove that diagnosis or successful completion of all sixteen jobs.
 
 The retest uses Submission.uncached for polling and final result verification, logs status counts on changes, reports outstanding row IDs/statuses at the unchanged deadline, and independently queries PostgreSQL on failure. It also checks the restarted worker identity and both inactive/disabled unit states after rollback. The pinned engine, closed admission and execution limits remain unchanged. Full rehearsal acceptance remains pending.
+
+### Successful deployment rehearsal — 2026-12-03
+
+Run [47183065704](https://github.com/academy-ecosystem/rinzler/actions/runs/47183065704), rehearsal tooling revision `e1afd3dd1d238e5bf74550341e108f6500d5e4c0`: PASS. Development checks [47183065564](https://github.com/academy-ecosystem/rinzler/actions/runs/47183065564): 8/8 PASS. The installed engine remains pinned to `2c0e22905b4c54fbd47d3aa5c369368ee86ce460` with its exact reviewed artifact. Seven native fixtures passed; sixteen pending jobs survived API restart, all sixteen finished with correct language, output, resource accounting and unique tokens. Fresh SQL observed the queue drain in 5.053 s (observer interval includes worker startup overlap; not a concurrent HTTP benchmark). Final database status counts: 20 accepted, one wrong answer, one timeout, one compile error, 23 total; zero pending or running. Both units were stopped and disabled, the listener closed, the private slot was clean and results were independently rechecked. This closes the hosted systemd rehearsal gate. It does not certify the permanent host.
+
+## Permanent deployment handoff
+
+The next step is a separate fresh AMD64 Ubuntu 24.04 VM, with suggested 4 vCPU, 8 GiB RAM and 50 GiB persistent disk. These are engineering starting estimates, not measured permanent-host capacity. No additional VPS has been selected, purchased, or accessed in this step. Do not use the shared Trainer/CI/QA host or the existing QA box pool.
+
+Before provisioning, run the **read-only** collector from the current reviewed development tooling on the new VM:
+
+```bash
+sudo python3 deploy/academy/inspect-alpha1-target.py
+```
+
+It emits a JSON report, does not install packages or start services, does not read secrets or report IP addresses, and refuses to designate the host as approved. It checks Ubuntu 24.04 AMD64, virtualization rather than a container, systemd PID 1, cgroup v2 controllers, available logical CPUs (at least four), total RAM (at least 7 GiB as reported by Linux) and available RAM (at least 5 GiB), free space (at least 35 GiB on both /opt and /var filesystems), port conflicts, named installation paths, accounts and unit definitions. Resource thresholds are proposed conservative initial gates and may be reviewed based on the actual VM. A BLOCKED or ERROR report stops provisioning; review the conflict, do not delete any existing service or state. The collector does not enumerate every workload, certify VM isolation, or measure provider CPU quotas. Its CI uses a disposable hosted VM and policy fixtures; it is not evidence that a permanent VM exists.
+
+Promotion sequence:
+1. Review the target report and confirm separate host ownership, trust boundary, resource budget, persistent storage, backup plan, firewall rules, OS/native package advisories, and dependency provenance. Keep the public API closed; provider firewall must not expose 2359, 5432, or 6381.
+2. Stage the pinned source and artifact; provision PostgreSQL 16, Redis 7.2, reviewed Isolate 2.7 and the pinned language toolchains. Keep actual service versions and configuration evidence. Generate distinct private credentials. Review account separation and state paths.
+3. Install with the reviewed installer; run database migrations and registry checks as a dedicated non-root account. Start the new API and Worker with student admission closed; verify actual service identities, loopback listeners and closed admission.
+4. Repeat the trusted execution, durable queue, stop/restart and recovery checks on the target using an explicitly reviewed target-specific acceptance procedure. Hosted-only fixture scripts must not be bypassed by spoofing CI environment variables. Independently validate compiler resource bounds, process limits, filesystem/mount restrictions, network policy, request limits and crash recovery.
+5. Record signed-off target acceptance and rollback evidence, then publish the intended closed-admission Alpha 1 release. Enable boot startup only after reviewed restart/recovery acceptance. Opening student admission and the private Velox/The Grid bridge require their own approval.
+
+No production services have been changed. The host-inventory tool is a preparation step; its PASS result alone never authorizes provisioning.
