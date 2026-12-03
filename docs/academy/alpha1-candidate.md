@@ -38,3 +38,29 @@ Keep the native VM acceptance gate. Do not copy any existing QA credentials. Do 
 7. Promote to an actual alpha release when the intended scope passes. Student-code admission requires separate approval.
 
 No host has been provisioned and no production services have been changed by creating this candidate.
+
+## Pinned staging candidate (2026-12-03)
+
+Integrated CI [47126205848](https://github.com/academy-ecosystem/rinzler/actions/runs/47126205848) and development CI [47126205728](https://github.com/academy-ecosystem/rinzler/actions/runs/47126205728) passed at revision `2c0e22905b4c54fbd47d3aa5c369368ee86ce460`. Systemd unit syntax passed; the units themselves were not started. Downloaded artifact 15732349667 was inspected: archive SHA-256 `b4cbe874cf3c6669bda67b3328ffaf521e11f7dae24a83f475e3c4b14799ac9b`, lockfile SHA-256 `b7dbc8910043c3c71101d015a4820137cbb589c9b1ff5fa381672c3bc5c9e77b`, revision and manifest match. Ruby 3.4.13, Bundler 2.6.9, Rails 8.1.4.1, Puma 7.2.4, pg 1.7.0 and Redis client gem 5.4.1 are resolved. Dependency advisory audit and package-level integrity/provenance review remain required. Preserve the artifact before its expiry on 2027-03-03.
+
+The new staging tooling is on the development branch and exports only the pinned accepted source revision:
+
+```bash
+python3 deploy/academy/stage-alpha1.py --repo "$PWD" --artifact /absolute/path/accepted-dependencies.zip --output "$HOME/rinzler-alpha1-stage"
+```
+
+The staging operator must be non-root. A new private directory is created with identical API and worker source/lockfile, unit templates and checksum manifest. It rejects modified artifacts and an existing destination. No network downloads or privileged actions occur in staging itself. The separate CI validates staging using the exact artifact and checks rejection paths.
+
+After independent host and source review, transfer the reviewed package into canonical root-owned storage on the dedicated VM. Provision the reviewed Ruby/bundle, accounts, private environment, database, Redis, Isolate and state paths as documented in deploy/academy/systemd/README.md. The installation helper copies only application and unit files, refuses existing QA host indicators or existing installation paths, and reloads systemd without starting/enabling units:
+
+```bash
+sudo env RINZLER_DEDICATED_VM_APPROVED=1 bash deploy/academy/install-alpha1.sh install /absolute/root-owned-reviewed-package
+```
+
+The explicit environment gate is an operator attestation, not automatic host isolation certification. The helper is not a full infrastructure installer; partial installation needs manual inspection before retry. The rollback operation stops the new API and worker and disables boot startup, retaining all state and quarantine evidence:
+
+```bash
+sudo env RINZLER_DEDICATED_VM_APPROVED=1 bash deploy/academy/install-alpha1.sh stop
+```
+
+The install/stop commands have not been run on a target VM. Admission remains closed; source archive and dependency checks do not replace security review, target-host acceptance, or rollback rehearsal.
