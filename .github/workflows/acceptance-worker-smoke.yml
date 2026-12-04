@@ -402,4 +402,6 @@ jobs:
             ${{ runner.temp }}/rinzler-load-worker.log
             ${{ runner.temp }}/rinzler-load-report.json
             ${{ runner.temp }}/rinzler-security-worker.log
+            ${{ runner.temp }}/rinzler-grid-fixed-worker.log
+            ${{ runner.temp }}/rinzler-recovery-api.log
           if-no-files-found: ignore
