@@ -46,7 +46,7 @@ def main():
         for case in profile['cases']:
             result = client.submit(profile['id'], profile['source'], case['input'])
             check(result['status']['id'] == 3 and result['exit_code'] == 0 and
-                  decode(result, 'stdout') == case['output'], 'fixed execution result incorrect')
+                  decode(result, 'stdout') == case['output'], f'fixed profile {profile["id"]}: status={result["status"]["id"]}, exit={result.get("exit_code")}, stdout={decode(result, "stdout")!r}, stderr={decode(result, "stderr")!r}, compile={decode(result, "compile_output")!r}')
             print(f"PASS: fixed profile {profile['id']}", flush=True)
     queue(client, 0, 0)
     print('GRID FIXED API: 6/6 PASS; rejection checks PASS', flush=True)
