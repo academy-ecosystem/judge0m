@@ -172,7 +172,7 @@ class SubmissionsController < ApplicationController
   def host_qa_submission
     return unless @base64_encoded
     ids = ENV["RINZLER_HOST_QA_JAVA"] == "1" ? (ENV["RINZLER_HOST_QA_CPP"] == "1" ? [1401,1501,1502,1601,1602,1603,1701,1702,1703] : [1401,1501,1502]) : [1401]
-    ids = Academy::GridFixedAdmission::IDS if Academy::GridFixedAdmission.enabled?
+    ids = Academy::GridFixedAdmission.ids if Academy::GridFixedAdmission.enabled?
     id = ids.find { |value| value.to_s == params[:language_id].to_s }
     return unless id && params[:source_code].is_a?(String) && params[:stdin].is_a?(String)
     return if params[:source_code].bytesize > 1024 || params[:stdin].bytesize > 64
