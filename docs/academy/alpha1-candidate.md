@@ -173,3 +173,7 @@ Operator screenshot confirms the API-only update from ea464f4b8887d341f857246cf5
 ### The Grid reconnection — 2026-12-04
 
 Operator-provided terminal screenshot confirms grid-platform.service restarted successfully after a user-systemd drop-in set UT_RINZLER_URL=http://127.0.0.1:2359 and selected the new private token file. The Grid log at 07:50:46 UTC reports 3/9 Host QA profiles connected; the platform listens on 127.0.0.1:18701 and HTTPS /trainer-admin/ returns HTTP 401 without authentication. This confirms service connectivity for 1401, 1501 and 1701. Browser execution, existing student workspace recovery, the other six profiles and arbitrary student-code admission remain unverified. No direct SSH access was used.
+
+### VPS GCC 15 toolchain smoke — 2026-12-04
+
+Operator screenshot confirms GCC 15.3.0 at /usr/local/judge0m/gcc/15.3.0/bin/g++, and 24/24 trusted C++ fixture checks with the catalog resolved using vps-ubuntu24 layout: eight each for C++17, C++20 and C++23, including Unicode, STL, RAII, header inclusion, standard-specific features, compiler diagnostics and nonzero exit. These checks ran as rinzler-deploy outside Isolate; native sandbox compilation and execution of 1601/1602/1603 remain to be accepted. Java 25 javac 25.0.5.1 and GCC 13.3.0 were also confirmed present. Six-profile candidate CI 47297810619 at 0d51899782088bce4cc74e3c6ff9f8c8d5a82ee5 was still in progress at the time of this note. The deployed three-profile registry and Grid connection remain unchanged.
