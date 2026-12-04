@@ -4,6 +4,8 @@ on:
     branches: [dev/permanent-execution-acceptance]
     paths:
       - 'lib/academy/student_submission.rb'
+      - 'lib/academy/student_body_limit.rb'
+      - 'tests/academy/student_body_limit_test.rb'
       - 'tests/academy/student_submission_test.rb'
       - '.github/workflows/student-contract.yml'
   workflow_dispatch:
@@ -22,3 +24,4 @@ jobs:
           ruby-version: '3.4'
       - run: ruby -c lib/academy/student_submission.rb
       - run: ruby tests/academy/student_submission_test.rb
+      - run: ruby tests/academy/student_body_limit_test.rb
