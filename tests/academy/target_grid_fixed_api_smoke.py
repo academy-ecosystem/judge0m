@@ -12,6 +12,7 @@ PATH = '/submissions?base64_encoded=true&wait=false'
 SELECTIONS = {
     '3': [1401, 1501, 1701],
     '6': [1401, 1501, 1502, 1701, 1702, 1703],
+    '9': [1401, 1501, 1502, 1601, 1602, 1603, 1701, 1702, 1703],
 }
 
 def main():
@@ -38,7 +39,7 @@ def main():
     check(status == 401, 'unauthenticated write accepted')
     for label, changes in (
         ('unknown profile', {'language_id': 999999}),
-        ('inactive profile', {'language_id': 1601}),
+        *([('inactive profile', {'language_id': 1601})] if 1601 not in ids else []),
         ('modified source', {'source_code': encode('print(42)')}),
         ('unknown input', {'stdin': encode('1 2\n')}),
         ('invalid encoding', {'source_code': '!'}),
