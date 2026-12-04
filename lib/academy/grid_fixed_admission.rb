@@ -6,7 +6,8 @@ module Academy
   module GridFixedAdmission
     SELECTIONS = {
       "1401,1501,1701" => [1401, 1501, 1701].freeze,
-      "1401,1501,1502,1701,1702,1703" => [1401, 1501, 1502, 1701, 1702, 1703].freeze
+      "1401,1501,1502,1701,1702,1703" => [1401, 1501, 1502, 1701, 1702, 1703].freeze,
+      "1401,1501,1502,1601,1602,1603,1701,1702,1703" => [1401, 1501, 1502, 1601, 1602, 1603, 1701, 1702, 1703].freeze
     }.freeze
     REQUIRED = {
       "RINZLER_GRID_FIXED" => "1",
@@ -26,7 +27,10 @@ module Academy
     end
 
     def self.enabled?(env = ENV)
-      !ids(env).empty? && REQUIRED.all? { |key, value| env[key] == value } &&
+      selection = ids(env)
+      layout = env.fetch("RINZLER_TOOLCHAIN_LAYOUT", "system")
+      !selection.empty? && layout == (selection.length == 9 ? "vps-ubuntu24" : "system") &&
+        REQUIRED.all? { |key, value| env[key] == value } &&
         %w[RINZLER_API_ONLY RINZLER_HOST_QA RINZLER_HOST_QA_GROUPS].all? { |key| env.fetch(key, "0") == "0" }
     end
   end
