@@ -28,6 +28,7 @@ class ExecutionController < ApplicationController
   end
 
   def create
+    return head :bad_request unless request.env["academy.execution.body_checked"] == true
     attributes = Academy::StudentSubmission.parse_json(request.raw_post, active_ids: active_ids)
     row = Submission.new(attributes)
     if Academy::SubmissionQueue.admit([row], limit: Config::MAX_QUEUE_SIZE).first
