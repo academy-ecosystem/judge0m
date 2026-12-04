@@ -15,7 +15,8 @@ module Academy
     end
 
     def call(env)
-      return @app.call(env) unless env["PATH_INFO"] == PATH && env["REQUEST_METHOD"] == "POST"
+      return @app.call(env) unless env["REQUEST_METHOD"] == "POST" && env["PATH_INFO"].to_s.start_with?(PATH)
+      return reject(404, "canonical execution path required") unless env["PATH_INFO"] == PATH
       return reject(400, "query parameters forbidden") unless env.fetch("QUERY_STRING", "").empty?
       return reject(415, "application/json required") unless env["CONTENT_TYPE"].to_s.split(";").first == "application/json"
       length = env["CONTENT_LENGTH"].to_s
@@ -25,6 +26,7 @@ module Academy
       body = env.fetch("rack.input").read(length + 1).to_s
       return reject(400, "invalid body length") unless body.bytesize == length
       env["rack.input"] = StringIO.new(body)
+      env["academy.execution.body_checked"] = true
       @app.call(env)
     end
 
