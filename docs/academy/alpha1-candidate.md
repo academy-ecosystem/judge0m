@@ -169,3 +169,7 @@ Native CI run 47267228778 at ea464f4b8887d341f857246cf5358b9501dd702a completed 
 ### Fixed Grid API compatibility — VPS acceptance PASS (2026-12-04)
 
 Operator screenshot confirms the API-only update from ea464f4b8887d341f857246cf5358b9501dd702a, backup /root/rinzler-api-backup-20261204-074334, API and worker both active, listener 127.0.0.1:2359, and the target smoke script introduced in 7c21d518aca4e59edc3f55bf3ddd036003b52e93 completing GRID FIXED API: 6/6 PASS; rejection checks PASS. The fixed profile registry and altered source/input/profile/encoding rejection were verified. General user-code admission stays closed. Grid configuration switch and actual browser checks remain to be performed. Installed worker/source marker still refers to the original accepted revision; the API has the three-file compatibility patch and should be tracked separately.
+
+### The Grid reconnection — 2026-12-04
+
+Operator-provided terminal screenshot confirms grid-platform.service restarted successfully after a user-systemd drop-in set UT_RINZLER_URL=http://127.0.0.1:2359 and selected the new private token file. The Grid log at 07:50:46 UTC reports 3/9 Host QA profiles connected; the platform listens on 127.0.0.1:18701 and HTTPS /trainer-admin/ returns HTTP 401 without authentication. This confirms service connectivity for 1401, 1501 and 1701. Browser execution, existing student workspace recovery, the other six profiles and arbitrary student-code admission remain unverified. No direct SSH access was used.
