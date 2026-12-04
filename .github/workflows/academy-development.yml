@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - dev/academy-modernization
+      - dev/permanent-execution-acceptance
     paths:
       - 'app/**'
       - 'config/**'
@@ -34,10 +35,17 @@ jobs:
           ruby --version
           ruby -c app/jobs/isolate_job.rb
           ruby tests/academy/sandbox_slots_test.rb
+          ruby tests/academy/sandbox_files_test.rb
+          ruby tests/academy/sandbox_layout_test.rb
           ruby tests/academy/api_auth_test.rb
           ruby tests/academy/runtime_catalog_test.rb
           ruby tests/academy/submission_queue_test.rb
           python3 tests/academy/host_qa_compile_once_test.py
+          python3 tests/academy/user_code_acceptance_test.py
+          python3 deploy/academy/acceptance-preflight.py --self-test
+          python3 deploy/academy/prepare-acceptance.py --self-test
+          python3 tests/academy/host_live_rpc_test.py
+          python3 -m py_compile tests/academy/user_code_acceptance.py
           python3 -m py_compile deploy/academy/host-qa-compile-once.py deploy/academy/host-qa-compile-once-smoke.py
           ruby -c app/controllers/qa_groups_controller.rb
           ruby -c lib/academy/qa_group.rb

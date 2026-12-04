@@ -1,6 +1,11 @@
 require_relative "../../lib/academy/sandbox_slots"
 require_relative "../../lib/academy/runtime_catalog"
 require_relative "../../lib/academy/submission_queue"
+require_relative "../../lib/academy/sandbox_files"
+require_relative "../../lib/academy/bounded_output"
+require_relative "../../lib/academy/sandbox_layout"
+require "tmpdir"
+require "fileutils"
 
 class IsolateJob < ApplicationJob
   queue_as ENV["JUDGE0_VERSION"].to_sym
@@ -99,7 +104,15 @@ class IsolateJob < ApplicationJob
     @cgroups = "--cg"
     @slot.mark_dirty!
     @sandbox_initialized = false
-    init_output = `isolate #{cgroups} -b #{box_id} --init`
+    if academy_mode?
+      expected_box = Academy::SandboxLayout.expected_box(ENV.fetch("JUDGE0_BOX_ROOT"), box_id)
+      raise "Existing sandbox requires operator review." if File.exist?(expected_box) || File.symlink?(expected_box)
+      # Isolate creates the box parent as root. The child-only umask makes the
+      # parent traversable; Isolate creates box/ mode 0700 owned by this worker.
+      init_output = IO.popen(["/bin/sh", "-c", 'umask 022; exec isolate --cg -b "$1" --init', "sh", box_id.to_s], &:read)
+    else
+      init_output = `isolate #{cgroups} -b #{box_id} --init`
+    end
     init_status = $?
     raise "Sandbox #{box_id} initialization failed." unless init_status.success?
 
@@ -109,32 +122,50 @@ class IsolateJob < ApplicationJob
     unless candidate.match?(%r{\A/[a-zA-Z0-9_./-]+\z}) &&
            File.expand_path(candidate) == candidate &&
            File.basename(candidate) == box_id.to_s &&
+           (!academy_mode? || candidate == expected_box) &&
            File.directory?(File.join(candidate, "box"))
       raise "Sandbox #{box_id} returned an invalid work directory."
     end
     @workdir = candidate
     @boxdir = workdir + "/box"
-    @tmpdir = workdir + "/tmp"
+    @sandbox_initialized = true
+    @tmpdir = academy_mode? ? Dir.mktmpdir("rinzler-job-", "/tmp") : workdir + "/tmp"
     @source_file = boxdir + "/" + submission.language.source_file.to_s
-    @stdin_file = workdir + "/" + STDIN_FILE_NAME
-    @stdout_file = workdir + "/" + STDOUT_FILE_NAME
-    @stderr_file = workdir + "/" + STDERR_FILE_NAME
-    @metadata_file = workdir + "/" + METADATA_FILE_NAME
+    control_dir = academy_mode? ? tmpdir : workdir
+    @stdin_file = control_dir + "/" + STDIN_FILE_NAME
+    @stdout_file = control_dir + "/" + STDOUT_FILE_NAME
+    @stderr_file = control_dir + "/" + STDERR_FILE_NAME
+    @metadata_file = control_dir + "/" + METADATA_FILE_NAME
     @additional_files_archive_file = boxdir + "/" + ADDITIONAL_FILES_ARCHIVE_FILE_NAME
 
-    @sandbox_initialized = true
     [stdin_file, stdout_file, stderr_file, metadata_file].each do |f|
       initialize_file(f)
     end
 
-    File.open(source_file, "wb") { |f| f.write(submission.source_code) } unless submission.is_project
-    File.open(stdin_file, "wb") { |f| f.write(submission.stdin) }
+    unless submission.is_project
+      File.open(source_file, "wb") { |f| f.write(submission.source_code) }
+      File.chmod(0o644, source_file) if academy_mode?
+    end
+    File.open(stdin_file, "wb") { |f| f.write(submission.stdin.to_s) }
 
     extract_archive
   end
 
+  def academy_mode?
+    ENV.fetch("JUDGE0_RUNTIME_CATALOG", "legacy") == "academy"
+  end
+
+  def sandbox_etc_mount
+    return "-d /etc:noexec" unless academy_mode?
+    Academy::SandboxLayout.java_etc_option(submission.language_id)
+  end
+
   def initialize_file(file)
-    `sudo touch #{file} && sudo chown $(whoami): #{file}`
+    if academy_mode?
+      Academy::SandboxFiles.create(file)
+    else
+      `sudo touch #{file} && sudo chown $(whoami): #{file}`
+    end
   end
 
   def extract_archive
@@ -192,9 +223,10 @@ class IsolateJob < ApplicationJob
       # gsub can be skipped if compile script is used, but is kept for additional security.
       compiler_options = submission.compiler_options.to_s.strip.encode("UTF-8", invalid: :replace).gsub(/[$&;<>|`]/, "")
       File.open(compile_script, "w") { |f| f.write("#{submission.language.compile_cmd % compiler_options}") }
+      File.chmod(0o644, compile_script) if academy_mode?
     end
 
-    compile_output_file = workdir + "/" + "compile_output.txt"
+    compile_output_file = (academy_mode? ? tmpdir : workdir) + "/" + "compile_output.txt"
     initialize_file(compile_output_file)
 
     command = "isolate #{cgroups} \
@@ -213,19 +245,25 @@ class IsolateJob < ApplicationJob
     -E HOME=/tmp \
     -E PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\" \
     -E LANG -E LANGUAGE -E LC_ALL -E JUDGE0_HOMEPAGE -E JUDGE0_SOURCE_CODE -E JUDGE0_MAINTAINER -E JUDGE0_VERSION \
-    -d /etc:noexec \
+    #{sandbox_etc_mount} \
     --run \
-    -- /bin/bash $(basename #{compile_script}) > #{compile_output_file} \
+    -- /bin/bash $(basename #{compile_script}) \
     "
 
     puts "[#{DateTime.now}] Compiling submission #{submission.id}:"
     puts command.gsub(/\s+/, " ")
     puts
 
-    `#{command}`
-    process_status = $?
+    overflow = false
+    if academy_mode?
+      process_status, overflow = Academy::BoundedOutput.capture(command, stdin: "/dev/null",
+        stdout: compile_output_file, stderr: nil, bytes: Academy::BoundedOutput.limit(Config::MAX_MAX_FILE_SIZE))
+    else
+      `#{command} > #{compile_output_file}`
+      process_status = $?
+    end
 
-    compile_output = File.read(compile_output_file)
+    compile_output = academy_mode? ? File.binread(compile_output_file) : File.read(compile_output_file)
     compile_output = nil if compile_output.empty?
     submission.compile_output = compile_output
 
@@ -237,12 +275,18 @@ class IsolateJob < ApplicationJob
     files_to_remove = [compile_output_file]
     files_to_remove << compile_script unless submission.is_project
     files_to_remove.each do |f|
-      `sudo rm -rf #{f}`
+      if academy_mode?
+        Academy::SandboxFiles.remove(f)
+      else
+        `sudo rm -rf #{f}`
+      end
     end
 
-    return :success if process_status.success?
+    return :success if process_status.success? && !overflow
 
-    if metadata[:status] == "TO"
+    if overflow
+      submission.compile_output = "Compiler output limit exceeded."
+    elsif metadata[:status] == "TO"
       submission.compile_output = "Compilation time limit exceeded."
     end
 
@@ -276,6 +320,7 @@ class IsolateJob < ApplicationJob
       # gsub is mandatory!
       command_line_arguments = submission.command_line_arguments.to_s.strip.encode("UTF-8", invalid: :replace).gsub(/[$&;<>|`]/, "")
       File.open(run_script, "w") { |f| f.write("#{submission.language.run_cmd} #{command_line_arguments}")}
+      File.chmod(0o644, run_script) if academy_mode?
     end
 
     command = "isolate #{cgroups} \
@@ -294,20 +339,27 @@ class IsolateJob < ApplicationJob
     -E HOME=/tmp \
     -E PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\" \
     -E LANG -E LANGUAGE -E LC_ALL -E JUDGE0_HOMEPAGE -E JUDGE0_SOURCE_CODE -E JUDGE0_MAINTAINER -E JUDGE0_VERSION \
-    -d /etc:noexec \
+    #{sandbox_etc_mount} \
     --run \
     -- /bin/bash $(basename #{run_script}) \
-    < #{stdin_file} > #{stdout_file} 2> #{stderr_file} \
     "
 
     puts "[#{DateTime.now}] Running submission #{submission.id}:"
     puts command.gsub(/\s+/, " ")
     puts
 
-    `#{command}`
-    @run_status = $?
+    @output_limit_exceeded = false
+    if academy_mode?
+      @run_status, @output_limit_exceeded = Academy::BoundedOutput.capture(command, stdin: stdin_file,
+        stdout: stdout_file, stderr: stderr_file, bytes: Academy::BoundedOutput.limit(submission.max_file_size))
+    else
+      `#{command} < #{stdin_file} > #{stdout_file} 2> #{stderr_file}`
+      @run_status = $?
+    end
 
-    `sudo rm #{run_script}` unless submission.is_project
+    unless submission.is_project
+      academy_mode? ? Academy::SandboxFiles.remove(run_script) : `sudo rm #{run_script}`
+    end
   end
 
   def verify
@@ -316,10 +368,10 @@ class IsolateJob < ApplicationJob
     metadata = get_metadata
     validate_isolate_result!(@run_status, metadata)
 
-    program_stdout = File.read(stdout_file)
+    program_stdout = academy_mode? ? File.binread(stdout_file) : File.read(stdout_file)
     program_stdout = nil if program_stdout.empty?
 
-    program_stderr = File.read(stderr_file)
+    program_stderr = academy_mode? ? File.binread(stderr_file) : File.read(stderr_file)
     program_stderr = nil if program_stderr.empty?
 
     submission.time = metadata[:time]
@@ -331,6 +383,10 @@ class IsolateJob < ApplicationJob
     submission.exit_signal = metadata[:exitsig].try(:to_i)
     submission.message = metadata[:message]
     submission.status = determine_status(metadata[:status], submission.exit_signal)
+    if academy_mode? && @output_limit_exceeded
+      submission.status = Status.nzec
+      submission.message = "Execution output limit exceeded"
+    end
 
     # After adding support for compiler_options and command_line_arguments
     # status "Exec Format Error" will no longer occur because compile and run
@@ -359,6 +415,10 @@ class IsolateJob < ApplicationJob
     cleanup_status = $?
     if cleanup_status.success? && !Dir.exist?(workdir)
       @sandbox_initialized = false
+      if academy_mode? && @tmpdir && File.directory?(@tmpdir)
+        FileUtils.remove_entry_secure(@tmpdir)
+        @tmpdir = nil
+      end
       @slot.mark_clean!
     elsif raise_exception
       raise "Cleanup of sandbox #{box_id} failed."
@@ -366,8 +426,12 @@ class IsolateJob < ApplicationJob
   end
 
   def reset_metadata_file
-    `sudo rm -rf #{metadata_file}`
-    initialize_file(metadata_file)
+    if academy_mode?
+      Academy::SandboxFiles.clear(metadata_file)
+    else
+      `sudo rm -rf #{metadata_file}`
+      initialize_file(metadata_file)
+    end
   end
 
   def call_callback

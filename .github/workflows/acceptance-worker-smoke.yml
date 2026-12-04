@@ -1,0 +1,462 @@
+name: Rinzler native worker trusted smoke
+
+on:
+  push:
+    branches:
+      - dev/permanent-execution-acceptance
+    paths:
+      - '.github/workflows/acceptance-worker-smoke.yml'
+      - 'deploy/academy/run-worker.sh'
+      - 'deploy/academy/run-api.sh'
+      - 'config/puma.rb'
+      - 'app/controllers/submissions_controller.rb'
+      - 'app/controllers/info_controller.rb'
+      - 'app/controllers/execution_controller.rb'
+      - 'config/application.rb'
+      - 'config/routes.rb'
+      - 'lib/academy/student_submission.rb'
+      - 'lib/academy/student_body_limit.rb'
+      - 'tests/academy/student_execution_api_smoke.py'
+      - 'lib/academy/grid_fixed_admission.rb'
+      - 'tests/academy/grid_fixed_api_smoke.py'
+      - 'tests/academy/user_code_acceptance.py'
+      - 'tests/academy/recovery_smoke.py'
+      - 'tests/academy/crash_smoke.py'
+      - 'tests/academy/reconcile_crash.rb'
+      - 'tests/academy/classroom_load.py'
+      - 'tests/academy/security_acceptance.py'
+      - 'app/models/submission.rb'
+      - 'lib/academy/sandbox_slots.rb'
+      - 'lib/academy/sandbox_layout.rb'
+      - 'lib/academy/bounded_output.rb'
+      - 'tests/academy/bounded_output_test.rb'
+      - 'deploy/academy/acceptance-preflight.py'
+      - 'deploy/academy/prepare-acceptance.py'
+      - 'deploy/academy/systemd/**'
+      - 'Gemfile.academy'
+      - 'lib/academy/worker_guard.rb'
+      - 'lib/academy/submission_queue.rb'
+      - 'deploy/academy/worker-loop.rb'
+      - 'app/jobs/isolate_job.rb'
+      - 'tests/academy/native_worker_smoke.rb'
+      - 'deploy/academy/build-python.sh'
+      - 'config/academy/runtime_profiles.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rinzler-native-worker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  trusted-worker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      BUNDLE_GEMFILE: Gemfile.academy
+      RAILS_ENV: production
+      RINZLER_VM_TEST_ONLY: "1"
+      RINZLER_USER_CODE_ENABLED: "0"
+      RINZLER_API_ONLY: "0"
+      RINZLER_HOST_QA: "0"
+      JUDGE0_RUNTIME_CATALOG: academy
+      JUDGE0_ENABLED_LANGUAGE_IDS: "1401,1501,1701"
+      JUDGE0_VERSION: 1.13.1-rinzler.dev.8
+      AUTHN_TOKEN: disposable-ci-api-token-not-for-production
+      AUTHZ_TOKEN: disposable-ci-admin-token-not-for-production
+      SECRET_KEY_BASE: disposable-ci-only-012345678901234567890123456789012345678901234567890
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: rinzler_acceptance
+      POSTGRES_PASSWORD: disposable-ci-postgres-password-not-for-production
+      POSTGRES_DB: rinzler_acceptance
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: "6381"
+      REDIS_PASSWORD: disposable-ci-redis-password-not-for-production
+      PORT: "2359"
+      JUDGE0_BOX_COUNT: "1"
+      JUDGE0_BOX_ROOT: /var/local/lib/isolate
+      ISOLATE_REF: 8f185bb37f3f23e29b33b0c7727c91c13429abe3
+      MAX_CPU_TIME_LIMIT: "8"
+      MAX_WALL_TIME_LIMIT: "15"
+      MAX_MEMORY_LIMIT: "393216"
+      MAX_MAX_PROCESSES_AND_OR_THREADS: "48"
+      MAX_MAX_FILE_SIZE: "2048"
+      MAX_NUMBER_OF_RUNS: "1"
+      RAILS_MAX_THREADS: "2"
+      RAILS_SERVER_PROCESSES: "1"
+      MAX_QUEUE_SIZE: "4"
+      ENABLE_BATCHED_SUBMISSIONS: "false"
+      ENABLE_SUBMISSION_DELETE: "false"
+      ENABLE_WAIT_RESULT: "false"
+      ENABLE_CALLBACKS: "false"
+      ALLOW_ENABLE_NETWORK: "false"
+      ENABLE_NETWORK: "false"
+      ENABLE_ADDITIONAL_FILES: "false"
+      ENABLE_COMPILER_OPTIONS: "false"
+      ENABLE_COMMAND_LINE_ARGUMENTS: "false"
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: rinzler_acceptance
+          POSTGRES_PASSWORD: disposable-ci-postgres-password-not-for-production
+          POSTGRES_DB: rinzler_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rinzler_acceptance -d rinzler_acceptance"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: false
+      - run: bundle lock
+      - run: bundle install
+      - name: Validate closed-admission deployment configuration
+        run: |
+          python3 deploy/academy/acceptance-preflight.py --self-test
+          python3 deploy/academy/prepare-acceptance.py --self-test
+      - name: Bounded capture byte-level regression
+        run: bundle exec ruby tests/academy/bounded_output_test.rb
+      - name: Build pinned Isolate on disposable GitHub VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libcap-dev libseccomp-dev libsystemd-dev g++-13 openjdk-21-jdk-headless ca-certificates curl xz-utils python3 libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev libffi-dev liblzma-dev libncurses-dev libgdbm-dev libzstd-dev uuid-dev
+          source_dir="$RUNNER_TEMP/isolate-src"
+          git init "$source_dir"
+          git -C "$source_dir" remote add origin https://github.com/ioi/isolate.git
+          git -C "$source_dir" fetch --depth=1 origin "$ISOLATE_REF"
+          git -C "$source_dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$source_dir" rev-parse HEAD)" = "$ISOLATE_REF"
+          grep -Eq '^VERSION=2\.7$' "$source_dir/Makefile"
+          make -C "$source_dir" -j2 isolate isolate-cg-keeper
+          if ! id isolate >/dev/null 2>&1; then
+            sudo useradd --no-create-home --shell /usr/sbin/nologin isolate
+          fi
+          sudo make -C "$source_dir" install
+          sudo systemctl daemon-reload
+          sudo systemctl start isolate.service
+          isolate --version
+          isolate --check-config
+          bash deploy/academy/check-host.sh
+          sudo bash deploy/academy/build-python.sh 3.14.10 "$PWD/config/academy/runtime_profiles.json" 4
+          /usr/local/judge0m/python/3.14.10/bin/python3.14 --version
+          /usr/lib/jvm/java-21-openjdk-amd64/bin/java -version
+          /usr/bin/g++-13 --version
+      - name: Verify acceptance systemd unit templates
+        run: systemd-analyze verify deploy/academy/systemd/rinzler-acceptance-api.service deploy/academy/systemd/rinzler-acceptance-worker.service
+      - name: Native worker fixtures and integrated loopback API acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          export JUDGE0_SLOT_DIR="$RUNNER_TEMP/rinzler-slots"
+          mkdir -m 700 "$JUDGE0_SLOT_DIR"
+          worker_pid=
+          api_pid=
+          token_file=
+          cleanup() {
+            if [[ -n "$api_pid" ]]; then kill -TERM "$api_pid" 2>/dev/null || true; wait "$api_pid" 2>/dev/null || true; fi
+            if [[ -n "$token_file" ]]; then rm -f -- "$token_file"; fi
+            if [[ -n "$worker_pid" ]]; then kill -TERM "$worker_pid" 2>/dev/null || true; wait "$worker_pid" 2>/dev/null || true; fi
+            docker rm -f rinzler-worker-ci-redis >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d --name rinzler-worker-ci-redis -p 127.0.0.1:6381:6379 redis:7.2 redis-server --requirepass "$REDIS_PASSWORD" >/dev/null
+          for i in {1..30}; do
+            if docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" rinzler-worker-ci-redis redis-cli ping | grep -qx PONG; then break; fi
+            sleep 1
+          done
+          docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" rinzler-worker-ci-redis redis-cli ping | grep -qx PONG
+          bundle exec rails db:migrate db:seed
+          bundle exec rails runner 'abort "nonempty acceptance DB" unless Submission.unscoped.count.zero?'
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-worker.log" 2>&1 &
+          worker_pid=$!
+          # The API admission flag remains zero. No HTTP listener is started.
+          # Only the fixed repository-controlled cases are inserted into the disposable DB.
+          bundle exec rails runner tests/academy/native_worker_smoke.rb
+          kill -0 "$worker_pid"
+          # Enable the API only in this ephemeral hosted VM, with a fresh private
+          # token. The worker process and job-level admission setting stay closed.
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          export AUTHN_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+          echo "::add-mask::$AUTHN_TOKEN"
+          token_file=$(mktemp "$RUNNER_TEMP/rinzler-acceptance.XXXXXXXX")
+          chmod 600 "$token_file"
+          printf '%s\n' "$AUTHN_TOKEN" > "$token_file"
+          RINZLER_USER_CODE_ENABLED=1 bash deploy/academy/run-api.sh > "$RUNNER_TEMP/rinzler-integrated-api.log" 2>&1 &
+          api_pid=$!
+          ready=0
+          for i in {1..60}; do
+            if ! kill -0 "$api_pid" 2>/dev/null; then break; fi
+            if [[ "$(curl --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:2359/languages || true)" == 401 ]]; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = 1
+          listeners=$(ss -H -ltn 'sport = :2359' | awk '{print $4}' | sort -u)
+          test "$listeners" = '127.0.0.1:2359'
+          RINZLER_EXECUTION_ACCEPTANCE=controlled-programs \
+            RINZLER_ACCEPTANCE_URL=http://127.0.0.1:2359 \
+            RINZLER_ACCEPTANCE_TOKEN_FILE="$token_file" \
+            python3 tests/academy/user_code_acceptance.py
+          kill -TERM "$api_pid"
+          # Puma may exit with 128 + SIGTERM (143) after an explicit stop.
+          # Preserve any other failure and still verify the listener is gone.
+          api_exit=0
+          wait "$api_pid" || api_exit=$?
+          api_pid=
+          if [[ "$api_exit" != 0 && "$api_exit" != 143 ]]; then
+            echo "Unexpected API shutdown status: $api_exit" >&2
+            exit 1
+          fi
+          for i in {1..15}; do
+            if [[ -z "$(ss -H -ltn 'sport = :2359')" ]]; then break; fi
+            sleep 1
+          done
+          test -z "$(ss -H -ltn 'sport = :2359')"
+          echo "PASS: API stopped (exit $api_exit), loopback listener closed"
+          kill -0 "$worker_pid"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 15; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; puts "PASS: eight API submissions persisted, queue drained"'
+          echo 'PASS: integrated loopback API stopped; admission closed'
+          kill -0 "$worker_pid"
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test -f "$JUDGE0_SLOT_DIR/0.lock"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          echo 'PASS: worker shutdown and clean sandbox slot'
+          echo 'RINZLER NATIVE WORKER TRUSTED SMOKE: PASS'
+          # Recovery scenario: start with both services stopped and a clean slot.
+          export RINZLER_ACCEPTANCE_URL=http://127.0.0.1:2359
+          export RINZLER_ACCEPTANCE_TOKEN_FILE="$token_file"
+          start_recovery_api() {
+            local admission="$1" ready=0
+            RINZLER_USER_CODE_ENABLED="$admission" bash deploy/academy/run-api.sh >> "$RUNNER_TEMP/rinzler-recovery-api.log" 2>&1 &
+            api_pid=$!
+            for i in {1..60}; do
+              if ! kill -0 "$api_pid" 2>/dev/null; then break; fi
+              if [[ "$(curl --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:2359/languages || true)" == 401 ]]; then
+                ready=1
+                break
+              fi
+              sleep 1
+            done
+            test "$ready" = 1
+            test "$(ss -H -ltn 'sport = :2359' | awk '{print $4}' | sort -u)" = '127.0.0.1:2359'
+          }
+          stop_recovery_api() {
+            local code=0
+            kill -TERM "$api_pid"
+            wait "$api_pid" || code=$?
+            api_pid=
+            [[ "$code" == 0 || "$code" == 143 ]]
+            for i in {1..15}; do
+              if [[ -z "$(ss -H -ltn 'sport = :2359')" ]]; then break; fi
+              sleep 1
+            done
+            test -z "$(ss -H -ltn 'sport = :2359')"
+          }
+          start_recovery_api 1
+          python3 tests/academy/recovery_smoke.py enqueue
+          stop_recovery_api
+          start_recovery_api 0
+          python3 tests/academy/recovery_smoke.py pending
+          bash deploy/academy/run-worker.sh >> "$RUNNER_TEMP/rinzler-recovery-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/recovery_smoke.py drain
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test -f "$JUDGE0_SLOT_DIR/0.lock"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 19; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; puts "PASS: 19 persisted submissions, no extra jobs"'
+          rm -f -- "$RUNNER_TEMP/rinzler-recovery-state.json"
+          echo 'RINZLER RESTART AND QUEUE BACKPRESSURE ACCEPTANCE: PASS'
+          # Deliberately quarantine an interrupted box before explicit reconciliation.
+          # Only the disposable hosted VM is affected; no automatic retry.
+          start_recovery_api 1
+          python3 tests/academy/crash_smoke.py enqueue
+          stop_recovery_api
+          start_recovery_api 0
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-crash-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/crash_smoke.py kill "$worker_pid"
+          crash_exit=0
+          wait "$worker_pid" || crash_exit=$?
+          worker_pid=
+          test "$crash_exit" = 137
+          python3 tests/academy/crash_smoke.py verify
+          restart_exit=0
+          timeout 30s bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-crash-restart.log" 2>&1 || restart_exit=$?
+          test "$restart_exit" = 1
+          grep -q 'Recovery required:' "$RUNNER_TEMP/rinzler-crash-restart.log"
+          python3 tests/academy/crash_smoke.py verify
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 21; abort "unexpected queue" unless Submission.unscoped.where(status_id: 1).count == 1 && Submission.unscoped.where(status_id: 2).count == 1; puts "PASS: crash preserves one running and one pending job"'
+          echo 'RINZLER CRASH CONTAINMENT ACCEPTANCE: PASS'
+          # API admission remains closed, all workers stopped, and the known
+          # crash fixture is explicitly reconciled under the exclusive pool lock.
+          RINZLER_RECONCILE=confirmed-crash-fixture bundle exec rails runner tests/academy/reconcile_crash.rb
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-reconciled-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/crash_smoke.py resumed
+          stop_recovery_api
+          start_recovery_api 1
+          RINZLER_EXECUTION_ACCEPTANCE=controlled-programs python3 tests/academy/user_code_acceptance.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test -f "$JUDGE0_SLOT_DIR/0.lock"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 29; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected interrupted count" unless Submission.unscoped.where(status_id: 13).count == 1; puts "PASS: 29 persisted submissions, one reconciled error, queue drained"'
+          rm -f -- "$RUNNER_TEMP/rinzler-crash-state.json"
+          echo 'RINZLER CRASH RECONCILIATION ACCEPTANCE: PASS'
+          # Classroom acceptance: sixteen concurrent clients and sixteen
+          # outstanding jobs, with one execution slot. Earlier recovery tests
+          # intentionally retain their four-job capacity.
+          export MAX_QUEUE_SIZE=16
+          start_recovery_api 1
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-load-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/classroom_load.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test -f "$JUDGE0_SLOT_DIR/0.lock"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 45; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected load status" unless Submission.unscoped.order(id: :desc).limit(16).pluck(:status_id).all? { |status| status == 3 }; puts "PASS: 16 successful load jobs, 45 persisted rows, empty queue"'
+          echo 'RINZLER CLASSROOM LOAD ACCEPTANCE: PASS'
+          # Security baseline: only controlled programs in the hosted VM.
+          export RINZLER_SECURITY_CANARY=disposable-fixture-only
+          start_recovery_api 1
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-security-worker.log" 2>&1 &
+          worker_pid=$!
+          RINZLER_SECURITY_ACCEPTANCE=controlled-fixtures python3 tests/academy/security_acceptance.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test -f "$JUDGE0_SLOT_DIR/0.lock"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 56; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected infrastructure error" unless Submission.unscoped.where(status_id: 13).count == 1; puts "PASS: 56 persisted rows, rejected requests created no jobs, queue drained"'
+          echo 'RINZLER SECURITY BASELINE ACCEPTANCE: PASS'
+          # Restore only canonical Grid fixed-program requests. General code stays closed.
+          export RINZLER_GRID_FIXED=1
+          start_recovery_api 0
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-grid-fixed-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/grid_fixed_api_smoke.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          unset RINZLER_GRID_FIXED
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 62; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected fixed job result" unless Submission.unscoped.order(id: :desc).limit(6).pluck(:status_id).all? { |status| status == 3 }'
+          echo 'GRID FIXED API COMPATIBILITY ACCEPTANCE: PASS'
+          # Extend the same persistent registry while admission is closed and
+          # both processes are stopped. Keep all prior submission records.
+          sudo apt-get install -y --no-install-recommends openjdk-25-jdk-headless
+          /usr/lib/jvm/java-25-openjdk-amd64/bin/java -version
+          /usr/lib/jvm/java-25-openjdk-amd64/bin/javac -version
+          export JUDGE0_ENABLED_LANGUAGE_IDS=1401,1501,1502,1701,1702,1703
+          export RINZLER_GRID_FIXED=1
+          bundle exec rails db:seed
+          bundle exec rails runner deploy/academy/verify-runtime-registry.rb
+          start_recovery_api 0
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-grid-six-worker.log" 2>&1 &
+          worker_pid=$!
+          RINZLER_GRID_TEST_SELECTION=6 python3 tests/academy/grid_fixed_api_smoke.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 74; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected six-profile result" unless Submission.unscoped.order(id: :desc).limit(12).pluck(:status_id).all? { |status| status == 3 }'
+          # Roll back only the registry selection; preserve historical records.
+          unset RINZLER_GRID_FIXED
+          export JUDGE0_ENABLED_LANGUAGE_IDS=1401,1501,1701
+          bundle exec rails db:seed
+          bundle exec rails runner deploy/academy/verify-runtime-registry.rb
+          bundle exec rails runner 'abort "historical submissions lost" unless Submission.unscoped.count == 74'
+          echo 'GRID SIX PROFILE ACCEPTANCE AND REGISTRY ROLLBACK: PASS'
+          # Separate, explicitly hosted-only execution protocol. The existing
+          # submission endpoint stays closed during this phase.
+          unset RINZLER_EXECUTION_API
+          start_recovery_api 0
+          python3 tests/academy/student_execution_api_smoke.py
+          stop_recovery_api
+          export RINZLER_EXECUTION_API=hosted-ci-v1
+          start_recovery_api 0
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-execution-v1-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/student_execution_api_smoke.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          unset RINZLER_EXECUTION_API
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 85; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected execution result" unless Submission.unscoped.order(id: :desc).limit(11).pluck(:status_id).reverse == [3,3,3,3,3,3,6,11,5,11,3]'
+          echo 'EXECUTION API V1 HOSTED ACCEPTANCE: PASS'
+      - name: Record tested dependency provenance
+        if: success()
+        run: |
+          printf '%s\n' "$GITHUB_SHA" > acceptance-source-revision.txt
+          sha256sum Gemfile.academy Gemfile.academy.lock > acceptance-dependencies.sha256
+      - name: Retain tested dependency resolution
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-acceptance-lockfile
+          path: |
+            Gemfile.academy.lock
+            acceptance-source-revision.txt
+            acceptance-dependencies.sha256
+          if-no-files-found: error
+      - name: Upload disposable worker log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-worker-ci-log
+          path: |
+            ${{ runner.temp }}/rinzler-worker.log
+            ${{ runner.temp }}/rinzler-integrated-api.log
+            ${{ runner.temp }}/rinzler-recovery-api.log
+            ${{ runner.temp }}/rinzler-recovery-worker.log
+            ${{ runner.temp }}/rinzler-crash-worker.log
+            ${{ runner.temp }}/rinzler-crash-restart.log
+            ${{ runner.temp }}/rinzler-reconciled-worker.log
+            ${{ runner.temp }}/rinzler-load-worker.log
+            ${{ runner.temp }}/rinzler-load-report.json
+            ${{ runner.temp }}/rinzler-security-worker.log
+            ${{ runner.temp }}/rinzler-grid-fixed-worker.log
+            ${{ runner.temp }}/rinzler-grid-six-worker.log
+            ${{ runner.temp }}/rinzler-execution-v1-worker.log
+            ${{ runner.temp }}/rinzler-recovery-api.log
+          if-no-files-found: ignore

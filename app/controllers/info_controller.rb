@@ -1,3 +1,5 @@
+require_relative "../../lib/academy/grid_fixed_admission"
+
 class InfoController < ApplicationController
   @@license ||= File.read("LICENSE")
 
@@ -15,8 +17,8 @@ class InfoController < ApplicationController
       homepage: ENV["JUDGE0_HOMEPAGE"],
       source_code: ENV["JUDGE0_SOURCE_CODE"],
       maintainer: ENV["JUDGE0_MAINTAINER"],
-      host_qa_profiles: (ENV["RINZLER_API_ONLY"] == "1" && ENV["RINZLER_HOST_QA"] == "1" && ENV["JUDGE0_RUNTIME_CATALOG"] == "academy" && ENV["POSTGRES_DB"] == "rinzler_qa") ? (ENV["RINZLER_HOST_QA_JAVA"] == "1" ? (ENV["RINZLER_HOST_QA_CPP"] == "1" ? [1401,1501,1502,1601,1602,1603,1701,1702,1703] : [1401,1501,1502]) : [1401]) : [],
-      host_qa_mode: (ENV["RINZLER_API_ONLY"] == "1" && ENV["RINZLER_HOST_QA"] == "1" && ENV["JUDGE0_RUNTIME_CATALOG"] == "academy" && ENV["POSTGRES_DB"] == "rinzler_qa") ? "fixed-python-1401-v1" : nil
+      host_qa_profiles: Academy::GridFixedAdmission.enabled? ? Academy::GridFixedAdmission.ids : (ENV["RINZLER_API_ONLY"] == "1" && ENV["RINZLER_HOST_QA"] == "1" && ENV["JUDGE0_RUNTIME_CATALOG"] == "academy" && ENV["POSTGRES_DB"] == "rinzler_qa") ? (ENV["RINZLER_HOST_QA_JAVA"] == "1" ? (ENV["RINZLER_HOST_QA_CPP"] == "1" ? [1401,1501,1502,1601,1602,1603,1701,1702,1703] : [1401,1501,1502]) : [1401]) : [],
+      host_qa_mode: Academy::GridFixedAdmission.enabled? ? "fixed-python-1401-v1" : (ENV["RINZLER_API_ONLY"] == "1" && ENV["RINZLER_HOST_QA"] == "1" && ENV["JUDGE0_RUNTIME_CATALOG"] == "academy" && ENV["POSTGRES_DB"] == "rinzler_qa") ? "fixed-python-1401-v1" : nil
     }
   end
 

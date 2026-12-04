@@ -1,4 +1,5 @@
 require_relative 'boot'
+require_relative '../lib/academy/student_body_limit'
 
 require "rails"
 require "active_model/railtie"
@@ -22,6 +23,7 @@ module Judge0API
 
     config.active_job.queue_adapter = :resque
 
+    config.middleware.insert_before 0, Academy::StudentBodyLimit
     config.middleware.insert_before 0, Rack::Cors do
       origins = []
 

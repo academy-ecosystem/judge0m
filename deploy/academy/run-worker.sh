@@ -5,7 +5,7 @@ umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 [[ "${RINZLER_VM_TEST_ONLY:-}" == 1 ]] || { echo "VM acceptance gate closed" >&2; exit 1; }
 [[ "$(id -u)" != 0 ]] || { echo "Run as dedicated unprivileged worker" >&2; exit 1; }
-for key in SECRET_KEY_BASE POSTGRES_PASSWORD REDIS_PASSWORD POSTGRES_HOST REDIS_HOST JUDGE0_ENABLED_LANGUAGE_IDS JUDGE0_SLOT_DIR; do
+for key in SECRET_KEY_BASE POSTGRES_PASSWORD REDIS_PASSWORD POSTGRES_HOST REDIS_HOST JUDGE0_ENABLED_LANGUAGE_IDS JUDGE0_SLOT_DIR JUDGE0_BOX_ROOT; do
     [[ -n "${!key:-}" ]] || { echo "Required environment variable missing: $key" >&2; exit 1; }
 done
 [[ "$JUDGE0_SLOT_DIR" == /* && -d "$JUDGE0_SLOT_DIR" && ! -L "$JUDGE0_SLOT_DIR" ]] || { echo "Private persistent slot directory required" >&2; exit 1; }

@@ -1,0 +1,150 @@
+name: Rinzler closed-admission VM smoke
+
+on:
+  push:
+    branches:
+      - dev/permanent-execution-acceptance
+    paths:
+      - '.github/workflows/acceptance-api-smoke.yml'
+      - 'config/puma.rb'
+      - 'deploy/academy/run-api.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rinzler-closed-admission-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  closed-api:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BUNDLE_GEMFILE: Gemfile.academy
+      RAILS_ENV: production
+      RINZLER_VM_TEST_ONLY: "1"
+      RINZLER_USER_CODE_ENABLED: "0"
+      RINZLER_API_ONLY: "0"
+      RINZLER_HOST_QA: "0"
+      JUDGE0_RUNTIME_CATALOG: academy
+      JUDGE0_ENABLED_LANGUAGE_IDS: "1401,1501,1701"
+      JUDGE0_VERSION: 1.13.1-rinzler.dev.8
+      AUTHN_TOKEN: disposable-ci-api-token-not-for-production
+      AUTHZ_TOKEN: disposable-ci-admin-token-not-for-production
+      SECRET_KEY_BASE: disposable-ci-only-012345678901234567890123456789012345678901234567890
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: rinzler_acceptance
+      POSTGRES_PASSWORD: disposable-ci-postgres-password-not-for-production
+      POSTGRES_DB: rinzler_acceptance
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: "6381"
+      REDIS_PASSWORD: disposable-ci-redis-password-not-for-production
+      PORT: "2359"
+      RAILS_MAX_THREADS: "2"
+      RAILS_SERVER_PROCESSES: "1"
+      MAX_QUEUE_SIZE: "4"
+      ENABLE_BATCHED_SUBMISSIONS: "false"
+      ENABLE_SUBMISSION_DELETE: "false"
+      ENABLE_WAIT_RESULT: "false"
+      ENABLE_CALLBACKS: "false"
+      ALLOW_ENABLE_NETWORK: "false"
+      ENABLE_NETWORK: "false"
+      ENABLE_ADDITIONAL_FILES: "false"
+      ENABLE_COMPILER_OPTIONS: "false"
+      ENABLE_COMMAND_LINE_ARGUMENTS: "false"
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: rinzler_acceptance
+          POSTGRES_PASSWORD: disposable-ci-postgres-password-not-for-production
+          POSTGRES_DB: rinzler_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rinzler_acceptance -d rinzler_acceptance"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: false
+      - run: bundle lock
+      - run: bundle install
+      - name: Start isolated API and verify closed admission
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          api_pid=
+          cleanup() {
+            if [[ -n "$api_pid" ]]; then kill -TERM "$api_pid" 2>/dev/null || true; wait "$api_pid" 2>/dev/null || true; fi
+            docker rm -f rinzler-ci-redis >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d --name rinzler-ci-redis -p 127.0.0.1:6381:6379 redis:7.2 redis-server --requirepass "$REDIS_PASSWORD" >/dev/null
+          for i in {1..30}; do
+            if docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" rinzler-ci-redis redis-cli ping | grep -qx PONG; then break; fi
+            sleep 1
+          done
+          docker exec -e REDISCLI_AUTH="$REDIS_PASSWORD" rinzler-ci-redis redis-cli ping | grep -qx PONG
+          bundle exec rails db:migrate db:seed
+          bash deploy/academy/run-api.sh > "$RUNNER_TEMP/rinzler-closed-api.log" 2>&1 &
+          api_pid=$!
+          ready=0
+          for i in {1..60}; do
+            if ! kill -0 "$api_pid" 2>/dev/null; then break; fi
+            if [[ "$(curl --noproxy '*' -s --max-time 2 -o /dev/null -w '%{http_code}' http://127.0.0.1:2359/languages || true)" == 401 ]]; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" != 1 ]]; then echo "API failed to become ready; inspect synthetic CI log artifact"; exit 1; fi
+          listeners=$(ss -H -ltn 'sport = :2359' | awk '{print $4}' | sort -u)
+          [[ "$listeners" == '127.0.0.1:2359' ]] || { echo "unexpected API listen address"; exit 1; }
+          echo 'PASS: API bound only to loopback'
+          python3 - <<'PY'
+          import os
+          import runpy
+          ns = runpy.run_path('tests/academy/user_code_acceptance.py')
+          client = ns['Client']('http://127.0.0.1:2359', os.environ['AUTHN_TOKEN'])
+          def request(method, path, expected, body=None, authenticated=True):
+              status, result = client.request(method, path, body, authenticated)
+              if status != expected:
+                  raise RuntimeError(f'{path}: HTTP {status}, expected {expected}')
+              return result
+          request('GET', '/languages', 401, authenticated=False)
+          print('PASS: authentication required')
+          profiles = request('GET', '/languages', 200)
+          assert sorted(p['id'] for p in profiles) == [1401, 1501, 1701]
+          print('PASS: exact three runtime profiles')
+          about = request('GET', '/about', 200)
+          assert about['version'] == os.environ['JUDGE0_VERSION'] and about['host_qa_profiles'] == []
+          print('PASS: API identity and separate non-Host-QA mode')
+          request('POST', '/submissions?base64_encoded=false', 503, {'language_id': 1401, 'source_code': 'print(42)'})
+          request('POST', '/submissions/batch?base64_encoded=false', 503, {'submissions': [{'language_id': 1401, 'source_code': 'print(42)'}]})
+          print('PASS: single and batch submission admission closed')
+          workers = request('GET', '/workers', 200)
+          assert len(workers) == 1 and workers[0]['backend'] == 'postgresql' and workers[0]['size'] == 0 and workers[0]['working'] == 0
+          print('PASS: PostgreSQL queue remains empty')
+          request('GET', '/academy/v1/qa/groups/capabilities', 404)
+          print('PASS: fixed-fixture group API disabled')
+          print('RINZLER CLOSED-ADMISSION HTTP SMOKE: PASS')
+          PY
+          bundle exec rails runner 'abort "unexpected submissions persisted" unless Submission.unscoped.count.zero?; puts "PASS: no submissions persisted"'
+      - name: Upload disposable CI API log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: closed-api-ci-log
+          path: ${{ runner.temp }}/rinzler-closed-api.log
+          if-no-files-found: ignore

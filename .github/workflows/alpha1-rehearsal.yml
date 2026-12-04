@@ -1,0 +1,72 @@
+name: Rinzler Alpha 1 systemd deployment rehearsal
+on:
+  push:
+    branches:
+      - dev/permanent-execution-acceptance
+    paths:
+      - '.github/workflows/alpha1-rehearsal.yml'
+      - 'tests/academy/systemd_*'
+      - 'deploy/academy/stage-alpha1.py'
+      - 'deploy/academy/install-alpha1.sh'
+      - 'deploy/academy/render-alpha1-infra.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: rinzler-alpha1-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  systemd-rehearsal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      ISOLATE_REF: 8f185bb37f3f23e29b33b0c7727c91c13429abe3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.4.13'
+          bundler-cache: false
+      - name: Download exact accepted dependency artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/academy-ecosystem/rinzler/actions/artifacts/15732349667/zip > "$RUNNER_TEMP/accepted-dependencies.zip"
+      - name: Build pinned Isolate on disposable GitHub VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libcap-dev libseccomp-dev libsystemd-dev g++-13 openjdk-21-jdk-headless ca-certificates curl xz-utils python3 libssl-dev zlib1g-dev libbz2-dev libreadline-dev libsqlite3-dev libffi-dev liblzma-dev libncurses-dev libgdbm-dev libzstd-dev uuid-dev
+          source_dir="$RUNNER_TEMP/isolate-src"
+          git init "$source_dir"
+          git -C "$source_dir" remote add origin https://github.com/ioi/isolate.git
+          git -C "$source_dir" fetch --depth=1 origin "$ISOLATE_REF"
+          git -C "$source_dir" checkout --detach FETCH_HEAD
+          test "$(git -C "$source_dir" rev-parse HEAD)" = "$ISOLATE_REF"
+          grep -Eq '^VERSION=2\.7$' "$source_dir/Makefile"
+          make -C "$source_dir" -j2 isolate isolate-cg-keeper
+          if ! id isolate >/dev/null 2>&1; then
+            sudo useradd --no-create-home --shell /usr/sbin/nologin isolate
+          fi
+          sudo make -C "$source_dir" install
+          sudo systemctl daemon-reload
+          sudo systemctl start isolate.service
+          isolate --version
+          isolate --check-config
+          bash deploy/academy/check-host.sh
+          sudo bash deploy/academy/build-python.sh 3.14.10 "$PWD/config/academy/runtime_profiles.json" 4
+          /usr/local/judge0m/python/3.14.10/bin/python3.14 --version
+          /usr/lib/jvm/java-21-openjdk-amd64/bin/java -version
+          /usr/bin/g++-13 --version
+      - name: Validate rehearsal syntax
+        run: |
+          bash -n tests/academy/systemd_deployment_rehearsal.sh
+          ruby -c tests/academy/systemd_queue_rehearsal.rb
+          python3 -m py_compile tests/academy/systemd_closed_api.py
+      - name: Install pinned package and exercise actual systemd services
+        run: bash tests/academy/systemd_deployment_rehearsal.sh
