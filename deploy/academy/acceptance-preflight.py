@@ -27,7 +27,9 @@ REQUIRED = {
     'ENABLE_COMPILER_OPTIONS': 'false',
     'ENABLE_COMMAND_LINE_ARGUMENTS': 'false',
 }
-REVIEWED_SELECTIONS = ('1401,1501,1701', '1401,1501,1502,1701,1702,1703')
+REVIEWED_SELECTIONS = ('1401,1501,1701', '1401,1501,1502,1701,1702,1703',
+                       '1401,1501,1502,1601,1602,1603,1701,1702,1703')
+GCC15_BINARIES = ('/usr/local/judge0m/gcc/15.3.0/bin/g++', '/usr/bin/as', '/usr/bin/ld')
 JAVA25_BINARIES = ('/usr/lib/jvm/java-25-openjdk-amd64/bin/java',
                    '/usr/lib/jvm/java-25-openjdk-amd64/bin/javac')
 SECRETS = ('AUTHN_TOKEN', 'AUTHZ_TOKEN', 'SECRET_KEY_BASE', 'POSTGRES_PASSWORD', 'REDIS_PASSWORD')
@@ -43,6 +45,9 @@ def validate(env):
               for key, value in REQUIRED.items() if key != 'JUDGE0_ENABLED_LANGUAGE_IDS' and env.get(key) != value]
     if env.get('JUDGE0_ENABLED_LANGUAGE_IDS') not in REVIEWED_SELECTIONS:
         errors.append('JUDGE0_ENABLED_LANGUAGE_IDS: explicit reviewed selection required')
+    expected_layout = 'vps-ubuntu24' if env.get('JUDGE0_ENABLED_LANGUAGE_IDS') == REVIEWED_SELECTIONS[2] else 'system'
+    if env.get('RINZLER_TOOLCHAIN_LAYOUT', 'system') != expected_layout:
+        errors.append('RINZLER_TOOLCHAIN_LAYOUT: unexpected compiler layout')
     for key in ('RINZLER_API_ONLY', 'RINZLER_HOST_QA', 'RINZLER_HOST_QA_GROUPS'):
         if env.get(key, '0') != '0':
             errors.append(key + ': existing QA mode forbidden')
@@ -82,7 +87,9 @@ def inspect_host(env):
                 errors.append(key + ': worker cannot write private slots')
         except OSError:
             errors.append(key + ': directory unavailable')
-    binaries = BINARIES + (JAVA25_BINARIES if env.get('JUDGE0_ENABLED_LANGUAGE_IDS') == REVIEWED_SELECTIONS[1] else ())
+    binaries = BINARIES + (JAVA25_BINARIES if env.get('JUDGE0_ENABLED_LANGUAGE_IDS') in REVIEWED_SELECTIONS[1:] else ())
+    if env.get('JUDGE0_ENABLED_LANGUAGE_IDS') == REVIEWED_SELECTIONS[2]:
+        binaries += GCC15_BINARIES
     for path in binaries:
         if not Path(path).is_file() or not os.access(path, os.X_OK):
             errors.append('missing executable: ' + path)
@@ -106,6 +113,14 @@ class ConfigTests(unittest.TestCase):
         for selection in ('1401,1501,1502,1701', '1401,1501,1701,1701', '1401,1501,1601,1701'):
             env['JUDGE0_ENABLED_LANGUAGE_IDS'] = selection
             self.assertTrue(validate(env))
+    def test_nine_profiles(self):
+        env = self.fixture()
+        env['JUDGE0_ENABLED_LANGUAGE_IDS'] = REVIEWED_SELECTIONS[2]
+        self.assertTrue(validate(env))
+        env['RINZLER_TOOLCHAIN_LAYOUT'] = 'vps-ubuntu24'
+        self.assertEqual(validate(env), [])
+        env['JUDGE0_ENABLED_LANGUAGE_IDS'] = REVIEWED_SELECTIONS[1]
+        self.assertTrue(validate(env))
     def test_required_settings(self):
         for key in REQUIRED:
             with self.subTest(key=key):
