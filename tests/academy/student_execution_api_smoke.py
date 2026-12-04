@@ -45,7 +45,7 @@ def main():
         (1501, 'class Main { public static void main(String[] args) { System.out.println(6*7); } }', '', '42\n'),
         (1701, '#include <iostream>\nint main(){ std::cout << 6*7 << "\\n"; }', '', '42\n'),
     ]
-    for profile, source, stdin, expected in fixtures:
+    def execute(profile, source, stdin):
         row = request(client, 'POST', POST, 201, {'language_id': profile, 'source_code': enc(source), 'stdin': enc(stdin)})
         token = row['token']
         check(str(uuid.UUID(token)) == token, 'invalid token')
@@ -57,9 +57,36 @@ def main():
             time.sleep(.2)
         else:
             raise TimeoutError('execution polling timed out')
+        return result
+    for profile, source, stdin, expected in fixtures:
+        result = execute(profile, source, stdin)
         check(result['status']['id'] == 3 and result['exit_code'] == 0 and
               decode(result, 'stdout') == expected, 'incorrect execution result: ' + str(profile))
         print(f'PASS: execution v1 profile {profile}', flush=True)
+
+    # Additional bounded functional/cleanup regressions on the same disposable
+    # worker. No host files or real credentials are accessed.
+    checks = [
+        ('unicode', 1401, "print(input())", 'Привет\n', 3, 'Привет\n'),
+        ('private scratch', 1401, "from pathlib import Path\nPath('fixture.txt').write_text('test')\nprint('ok')", '', 3, 'ok\n'),
+        ('scratch cleared', 1401, "from pathlib import Path\nprint(Path('fixture.txt').exists())", '', 3, 'False\n'),
+        ('compilation diagnostics', 1701, 'int main( {', '', 6, None),
+        ('nonzero exit', 1401, 'raise SystemExit(7)', '', 11, None),
+        ('wall timeout', 1401, 'import time\ntime.sleep(10)', '', 5, None),
+        ('bounded output', 1401, "print('x' * 70000, end='')", '', 11, 'x' * 65536),
+        ('worker after errors', 1401, 'print(42)', '', 3, '42\n'),
+    ]
+    for label, profile, source, stdin, status, expected in checks:
+        result = execute(profile, source, stdin)
+        check(result['status']['id'] == status, label + ': unexpected status')
+        if expected is not None:
+            check(decode(result, 'stdout') == expected, label + ': incorrect output')
+        if label == 'compilation diagnostics':
+            check(bool(decode(result, 'compile_output')), 'missing compiler diagnostics')
+        if label == 'nonzero exit':
+            check(result['exit_code'] == 7, 'incorrect exit code')
+        print('PASS: execution v1 ' + label, flush=True)
+    print('EXECUTION V1 EXTENDED REGRESSION: 8/8 PASS', flush=True)
     queue(client, 0, 0)
     print('EXECUTION API V1: 3/3 PASS', flush=True)
 
