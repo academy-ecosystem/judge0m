@@ -181,6 +181,14 @@ class SubmissionsController < ApplicationController
     input = Base64.strict_decode64(params[:stdin])
     pair = profile.fetch("cases").find { |p| p.fetch("input") == input }
     return unless pair
+    # Native Isolate uses a shell launcher as well as the runtime. The old
+    # host QA Python single-process budget is not the native worker budget.
+    if Academy::GridFixedAdmission.enabled?
+      return Submission.new(language_id: id, source_code: profile.fetch("source"), stdin: input,
+        expected_output: pair.fetch("output"), number_of_runs: 1,
+        cpu_time_limit: 3, wall_time_limit: 8, memory_limit: 393216,
+        max_processes_and_or_threads: 48, max_file_size: 2048, enable_network: false)
+    end
     compiled = id != 1401
     Submission.new(language_id: id, source_code: profile.fetch("source"), stdin: input, expected_output: pair.fetch("output"),
       number_of_runs: 1, cpu_time_limit: compiled ? 8 : 2, wall_time_limit: compiled ? 15 : 5,
