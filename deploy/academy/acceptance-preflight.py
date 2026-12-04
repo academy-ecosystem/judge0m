@@ -27,6 +27,9 @@ REQUIRED = {
     'ENABLE_COMPILER_OPTIONS': 'false',
     'ENABLE_COMMAND_LINE_ARGUMENTS': 'false',
 }
+REVIEWED_SELECTIONS = ('1401,1501,1701', '1401,1501,1502,1701,1702,1703')
+JAVA25_BINARIES = ('/usr/lib/jvm/java-25-openjdk-amd64/bin/java',
+                   '/usr/lib/jvm/java-25-openjdk-amd64/bin/javac')
 SECRETS = ('AUTHN_TOKEN', 'AUTHZ_TOKEN', 'SECRET_KEY_BASE', 'POSTGRES_PASSWORD', 'REDIS_PASSWORD')
 BINARIES = (
     '/usr/local/judge0m/python/3.14.10/bin/python3.14',
@@ -37,7 +40,9 @@ BINARIES = (
 
 def validate(env):
     errors = [key + ': expected dedicated acceptance setting'
-              for key, value in REQUIRED.items() if env.get(key) != value]
+              for key, value in REQUIRED.items() if key != 'JUDGE0_ENABLED_LANGUAGE_IDS' and env.get(key) != value]
+    if env.get('JUDGE0_ENABLED_LANGUAGE_IDS') not in REVIEWED_SELECTIONS:
+        errors.append('JUDGE0_ENABLED_LANGUAGE_IDS: explicit reviewed selection required')
     for key in ('RINZLER_API_ONLY', 'RINZLER_HOST_QA', 'RINZLER_HOST_QA_GROUPS'):
         if env.get(key, '0') != '0':
             errors.append(key + ': existing QA mode forbidden')
@@ -77,7 +82,8 @@ def inspect_host(env):
                 errors.append(key + ': worker cannot write private slots')
         except OSError:
             errors.append(key + ': directory unavailable')
-    for path in BINARIES:
+    binaries = BINARIES + (JAVA25_BINARIES if env.get('JUDGE0_ENABLED_LANGUAGE_IDS') == REVIEWED_SELECTIONS[1] else ())
+    for path in binaries:
         if not Path(path).is_file() or not os.access(path, os.X_OK):
             errors.append('missing executable: ' + path)
     lock = Path(__file__).resolve().parents[2] / 'Gemfile.academy.lock'
@@ -93,6 +99,13 @@ class ConfigTests(unittest.TestCase):
                     JUDGE0_BOX_ROOT='/var/lib/isolate-acceptance')
     def test_candidate(self):
         self.assertEqual(validate(self.fixture()), [])
+    def test_six_profiles(self):
+        env = self.fixture()
+        env['JUDGE0_ENABLED_LANGUAGE_IDS'] = REVIEWED_SELECTIONS[1]
+        self.assertEqual(validate(env), [])
+        for selection in ('1401,1501,1502,1701', '1401,1501,1701,1701', '1401,1501,1601,1701'):
+            env['JUDGE0_ENABLED_LANGUAGE_IDS'] = selection
+            self.assertTrue(validate(env))
     def test_required_settings(self):
         for key in REQUIRED:
             with self.subTest(key=key):
