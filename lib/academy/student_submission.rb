@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "base64"
+require "json"
 
 module Academy
   # Versioned payload contract for a future student-code adapter. Pure parser:
@@ -12,7 +13,21 @@ module Academy
     KEYS = %w[language_id source_code stdin].freeze
     class Invalid < ArgumentError; end
 
+    # Reject duplicate keys before interpretation of the execution payload.
+    class UniqueObject < Hash
+      def []=(key, value)
+        raise Invalid, "duplicate JSON key" if key?(key)
+        super
+      end
+    end
+
     module_function
+
+    def parse_json(raw, active_ids:)
+      parse(JSON.parse(raw, object_class: UniqueObject), active_ids: active_ids)
+    rescue JSON::ParserError
+      raise Invalid, "invalid JSON"
+    end
 
     def parse(body, active_ids:)
       raise Invalid, "invalid submission object" unless body.is_a?(Hash) && (body.keys - KEYS).empty?
