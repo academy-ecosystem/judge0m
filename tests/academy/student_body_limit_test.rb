@@ -30,6 +30,19 @@ class StudentBodyLimitTest < Minitest::Test
     assert_equal 415, call("x", "CONTENT_TYPE" => "text/plain").first
     assert_equal 400, call("x", "QUERY_STRING" => "wait=true").first
   end
+  def test_canonical_path_required
+    ["/", ".json", "/extra"].each do |suffix|
+      assert_equal [404, nil], call("x", "PATH_INFO" => Guard::PATH + suffix)
+    end
+  end
+  def test_validated_body_marked
+    app = ->(env) { assert_equal true, env["academy.execution.body_checked"]; [200, {}, []] }
+    body = "{}"
+    env = {"PATH_INFO" => Guard::PATH, "REQUEST_METHOD" => "POST",
+           "CONTENT_TYPE" => "application/json", "CONTENT_LENGTH" => body.bytesize.to_s,
+           "rack.input" => StringIO.new(body), "QUERY_STRING" => ""}
+    assert_equal 200, Guard.new(app).call(env).first
+  end
   def test_other_routes_unchanged
     assert_equal [200, "x"], call("x", "PATH_INFO" => "/submissions", "CONTENT_TYPE" => "text/plain")
   end
