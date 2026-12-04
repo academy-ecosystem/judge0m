@@ -422,7 +422,7 @@ jobs:
           unset RINZLER_EXECUTION_API
           test ! -e "$JUDGE0_BOX_ROOT/0"
           test ! -s "$JUDGE0_SLOT_DIR/0.lock"
-          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 77; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected execution result" unless Submission.unscoped.order(id: :desc).limit(3).pluck(:status_id).all? { |status| status == 3 }'
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 85; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected execution result" unless Submission.unscoped.order(id: :desc).limit(11).pluck(:status_id).reverse == [3,3,3,3,3,3,6,11,5,11,3]'
           echo 'EXECUTION API V1 HOSTED ACCEPTANCE: PASS'
       - name: Record tested dependency provenance
         if: success()
