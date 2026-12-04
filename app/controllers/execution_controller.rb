@@ -28,8 +28,7 @@ class ExecutionController < ApplicationController
   end
 
   def create
-    body = JSON.parse(request.raw_post)
-    attributes = Academy::StudentSubmission.parse(body, active_ids: active_ids)
+    attributes = Academy::StudentSubmission.parse_json(request.raw_post, active_ids: active_ids)
     row = Submission.new(attributes)
     if Academy::SubmissionQueue.admit([row], limit: Config::MAX_QUEUE_SIZE).first
       render json: {token: row.token}, status: :created
