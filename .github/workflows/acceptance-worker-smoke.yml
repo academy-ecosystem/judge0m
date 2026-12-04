@@ -11,6 +11,12 @@ on:
       - 'config/puma.rb'
       - 'app/controllers/submissions_controller.rb'
       - 'app/controllers/info_controller.rb'
+      - 'app/controllers/execution_controller.rb'
+      - 'config/application.rb'
+      - 'config/routes.rb'
+      - 'lib/academy/student_submission.rb'
+      - 'lib/academy/student_body_limit.rb'
+      - 'tests/academy/student_execution_api_smoke.py'
       - 'lib/academy/grid_fixed_admission.rb'
       - 'tests/academy/grid_fixed_api_smoke.py'
       - 'tests/academy/user_code_acceptance.py'
@@ -398,6 +404,26 @@ jobs:
           bundle exec rails runner deploy/academy/verify-runtime-registry.rb
           bundle exec rails runner 'abort "historical submissions lost" unless Submission.unscoped.count == 74'
           echo 'GRID SIX PROFILE ACCEPTANCE AND REGISTRY ROLLBACK: PASS'
+          # Separate, explicitly hosted-only execution protocol. The existing
+          # submission endpoint stays closed during this phase.
+          unset RINZLER_EXECUTION_API
+          start_recovery_api 0
+          python3 tests/academy/student_execution_api_smoke.py
+          stop_recovery_api
+          export RINZLER_EXECUTION_API=hosted-ci-v1
+          start_recovery_api 0
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-execution-v1-worker.log" 2>&1 &
+          worker_pid=$!
+          python3 tests/academy/student_execution_api_smoke.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          unset RINZLER_EXECUTION_API
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 77; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected execution result" unless Submission.unscoped.order(id: :desc).limit(3).pluck(:status_id).all? { |status| status == 3 }'
+          echo 'EXECUTION API V1 HOSTED ACCEPTANCE: PASS'
       - name: Record tested dependency provenance
         if: success()
         run: |
@@ -431,5 +457,6 @@ jobs:
             ${{ runner.temp }}/rinzler-security-worker.log
             ${{ runner.temp }}/rinzler-grid-fixed-worker.log
             ${{ runner.temp }}/rinzler-grid-six-worker.log
+            ${{ runner.temp }}/rinzler-execution-v1-worker.log
             ${{ runner.temp }}/rinzler-recovery-api.log
           if-no-files-found: ignore
