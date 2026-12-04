@@ -12,6 +12,19 @@ class StudentSubmissionTest < Minitest::Test
   def parse(value, ids = Parser::PROFILES)
     Parser.parse(value, active_ids: ids)
   end
+  def test_strict_json
+    assert_equal "print(42)\n", Parser.parse_json(JSON.generate(body), active_ids: Parser::PROFILES)[:source_code]
+    [
+      '{"language_id":1401,"language_id":1501,"source_code":"eA=="}',
+      '{"language_id":1401,"source_code":"eA==","source_code":"eQ=="}',
+      '{"language_id":1401,"source_code":"eA==","stdin":"","stdin":""}',
+      '{"language_id":1401,"source_code":"eA==","\\u0073tdin":"","stdin":""}',
+      '{"language_id":1401,',
+      '[]'
+    ].each do |raw|
+      assert_raises(Parser::Invalid) { Parser.parse_json(raw, active_ids: Parser::PROFILES) }
+    end
+  end
   def test_all_profiles
     Parser::PROFILES.each do |id|
       result = parse(body.merge("language_id" => id))
