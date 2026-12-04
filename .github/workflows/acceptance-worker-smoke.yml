@@ -371,6 +371,33 @@ jobs:
           test ! -s "$JUDGE0_SLOT_DIR/0.lock"
           bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 62; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected fixed job result" unless Submission.unscoped.order(id: :desc).limit(6).pluck(:status_id).all? { |status| status == 3 }'
           echo 'GRID FIXED API COMPATIBILITY ACCEPTANCE: PASS'
+          # Extend the same persistent registry while admission is closed and
+          # both processes are stopped. Keep all prior submission records.
+          sudo apt-get install -y --no-install-recommends openjdk-25-jdk-headless
+          /usr/lib/jvm/java-25-openjdk-amd64/bin/java -version
+          /usr/lib/jvm/java-25-openjdk-amd64/bin/javac -version
+          export JUDGE0_ENABLED_LANGUAGE_IDS=1401,1501,1502,1701,1702,1703
+          export RINZLER_GRID_FIXED=1
+          bundle exec rails db:seed
+          bundle exec rails runner deploy/academy/verify-runtime-registry.rb
+          start_recovery_api 0
+          bash deploy/academy/run-worker.sh > "$RUNNER_TEMP/rinzler-grid-six-worker.log" 2>&1 &
+          worker_pid=$!
+          RINZLER_GRID_TEST_SELECTION=6 python3 tests/academy/grid_fixed_api_smoke.py
+          stop_recovery_api
+          kill -TERM "$worker_pid"
+          wait "$worker_pid"
+          worker_pid=
+          test ! -e "$JUDGE0_BOX_ROOT/0"
+          test ! -s "$JUDGE0_SLOT_DIR/0.lock"
+          bundle exec rails runner 'abort "unexpected count" unless Submission.unscoped.count == 74; abort "queue not drained" unless Submission.unscoped.where(status_id: [1,2]).count.zero?; abort "unexpected six-profile result" unless Submission.unscoped.order(id: :desc).limit(12).pluck(:status_id).all? { |status| status == 3 }'
+          # Roll back only the registry selection; preserve historical records.
+          unset RINZLER_GRID_FIXED
+          export JUDGE0_ENABLED_LANGUAGE_IDS=1401,1501,1701
+          bundle exec rails db:seed
+          bundle exec rails runner deploy/academy/verify-runtime-registry.rb
+          bundle exec rails runner 'abort "historical submissions lost" unless Submission.unscoped.count == 74'
+          echo 'GRID SIX PROFILE ACCEPTANCE AND REGISTRY ROLLBACK: PASS'
       - name: Record tested dependency provenance
         if: success()
         run: |
@@ -403,5 +430,6 @@ jobs:
             ${{ runner.temp }}/rinzler-load-report.json
             ${{ runner.temp }}/rinzler-security-worker.log
             ${{ runner.temp }}/rinzler-grid-fixed-worker.log
+            ${{ runner.temp }}/rinzler-grid-six-worker.log
             ${{ runner.temp }}/rinzler-recovery-api.log
           if-no-files-found: ignore
