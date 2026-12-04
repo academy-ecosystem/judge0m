@@ -2,12 +2,13 @@
 
 require_relative "../../lib/academy/student_submission"
 require_relative "../../lib/academy/submission_queue"
+require_relative "../../lib/academy/execution_admission"
 
-# Initial protocol acceptance is confined to disposable hosted test instances.
-# The shared VPS has no enabled execution route and continues using fixed mode.
+# Hosted acceptance and reviewed service admission have separate capabilities.
+# Both modes retain the strict student payload and server-owned limits.
 class ExecutionController < ApplicationController
   wrap_parameters false
-  before_action :require_execution_test_mode
+  before_action :require_execution_mode
   before_action :check_maintenance, only: [:create]
 
   rescue_from Academy::SubmissionQueue::Full do
@@ -19,7 +20,7 @@ class ExecutionController < ApplicationController
 
   def capabilities
     render json: {
-      mode: "execution-v1-test",
+      mode: @execution_mode,
       language_ids: active_ids,
       source_limit_bytes: Academy::StudentSubmission::SOURCE_LIMIT,
       stdin_limit_bytes: Academy::StudentSubmission::STDIN_LIMIT,
@@ -44,7 +45,11 @@ class ExecutionController < ApplicationController
     (Academy::StudentSubmission::PROFILES & Language.pluck(:id)).sort
   end
 
-  def require_execution_test_mode
+  def require_execution_mode
+    if Academy::ExecutionAdmission.service_config? && Academy::ExecutionAdmission.reviewed_target?
+      @execution_mode = "execution-v1"
+      return
+    end
     required = {
       "RINZLER_EXECUTION_API" => "hosted-ci-v1",
       "RUNNER_ENVIRONMENT" => "github-hosted",
@@ -59,6 +64,10 @@ class ExecutionController < ApplicationController
     }
     allowed = required.all? { |key, value| ENV[key] == value } &&
       %w[RINZLER_API_ONLY RINZLER_HOST_QA RINZLER_HOST_QA_GROUPS RINZLER_GRID_FIXED].all? { |key| ENV.fetch(key, "0") == "0" }
-    head :not_found unless allowed
+    if allowed
+      @execution_mode = "execution-v1-test"
+    else
+      head :not_found
+    end
   end
 end
