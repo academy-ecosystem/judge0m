@@ -1,5 +1,6 @@
 require "base64"
 require_relative "../../lib/academy/submission_queue"
+require_relative "../../lib/academy/grid_fixed_admission"
 
 class SubmissionsController < ApplicationController
   before_action :reject_api_only_writes, only: [:create, :batch_create, :destroy]
@@ -111,7 +112,7 @@ class SubmissionsController < ApplicationController
   end
 
   def create
-    if host_qa_enabled?
+    if host_qa_enabled? || Academy::GridFixedAdmission.enabled?
       submission = host_qa_submission
       return render json: { error: "Only reviewed QA fixtures are allowed" }, status: :unprocessable_entity unless submission
     else
@@ -171,6 +172,7 @@ class SubmissionsController < ApplicationController
   def host_qa_submission
     return unless @base64_encoded
     ids = ENV["RINZLER_HOST_QA_JAVA"] == "1" ? (ENV["RINZLER_HOST_QA_CPP"] == "1" ? [1401,1501,1502,1601,1602,1603,1701,1702,1703] : [1401,1501,1502]) : [1401]
+    ids = Academy::GridFixedAdmission::IDS if Academy::GridFixedAdmission.enabled?
     id = ids.find { |value| value.to_s == params[:language_id].to_s }
     return unless id && params[:source_code].is_a?(String) && params[:stdin].is_a?(String)
     return if params[:source_code].bytesize > 1024 || params[:stdin].bytesize > 64
@@ -189,6 +191,10 @@ class SubmissionsController < ApplicationController
   end
 
   def reject_api_only_writes
+    if ENV["RINZLER_GRID_FIXED"] == "1"
+      return if action_name == "create" && Academy::GridFixedAdmission.enabled?
+      return render json: { error: "Grid fixed mode: operation disabled" }, status: :service_unavailable
+    end
     return if action_name == "create" && host_qa_enabled?
     if ENV["RINZLER_API_ONLY"] == "1" || ENV["RINZLER_HOST_QA"] == "1"
       render json: { error: "API-only QA: execution disabled" }, status: :service_unavailable
