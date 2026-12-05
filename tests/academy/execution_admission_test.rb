@@ -38,4 +38,18 @@ class ExecutionAdmissionTest < Minitest::Test
     end
     refute Gate.service_config?(service_config.merge("AUTHN_HEADER" => "Other-Header"))
   end
+
+  def test_grid_installation_mode_is_explicit_and_keeps_legacy_admission_closed
+    config = service_config.merge("RINZLER_DEPLOYMENT" => "grid-1.0",
+      "RINZLER_EXECUTION_API" => "grid-v1", "RINZLER_GRID_FIXED" => "0",
+      "AUTHN_TOKEN" => "a" * 64)
+    config.delete("RINZLER_VM_TEST_ONLY")
+    assert Gate.installed_service_config?(config)
+    refute Gate.installed_service_config?({})
+    %w[RINZLER_DEPLOYMENT AUTHN_TOKEN JUDGE0_ENABLED_LANGUAGE_IDS].each do |key|
+      refute Gate.installed_service_config?(config.reject { |k, _| k == key })
+    end
+    refute Gate.installed_service_config?(config.merge("RINZLER_USER_CODE_ENABLED" => "1"))
+    refute Gate.installed_service_config?(config.merge("RINZLER_GRID_FIXED" => "1"))
+  end
 end

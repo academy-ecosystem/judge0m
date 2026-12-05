@@ -2,7 +2,7 @@
 
 require_relative "../../lib/academy/submission_queue"
 require_relative "../../lib/academy/worker_guard"
-abort "Dedicated VM acceptance only" unless ENV["RINZLER_VM_TEST_ONLY"] == "1"
+abort "Native deployment mode required" unless ENV["RINZLER_VM_TEST_ONLY"] == "1" || ENV["RINZLER_DEPLOYMENT"] == "grid-1.0"
 abort "Academy mode required" unless ENV["JUDGE0_RUNTIME_CATALOG"] == "academy"
 
 stopping = false
@@ -13,7 +13,7 @@ begin
     root: ENV.fetch("JUDGE0_BOX_ROOT"), count: Integer(ENV.fetch("JUDGE0_BOX_COUNT")))
   guard.check_clean!
   abort "Recovery required: interrupted running submissions" if Submission.unscoped.where(status_id: 2).exists?
-  puts "Rinzler worker started (VM acceptance mode)"
+  puts "Rinzler native worker started"
   until stopping
     begin
       id = Submission.uncached { Academy::SubmissionQueue.next_id }
