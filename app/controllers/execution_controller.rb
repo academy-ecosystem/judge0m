@@ -46,6 +46,10 @@ class ExecutionController < ApplicationController
   end
 
   def require_execution_mode
+    if Academy::ExecutionAdmission.installed_service_config?
+      @execution_mode = "execution-v1"
+      return
+    end
     if Academy::ExecutionAdmission.service_config? && Academy::ExecutionAdmission.reviewed_target?
       @execution_mode = "execution-v1"
       return

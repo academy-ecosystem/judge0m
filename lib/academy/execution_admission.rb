@@ -10,6 +10,30 @@ module Academy
     REVIEW_PATH = "/etc/rinzler-acceptance/execution-review.json"
     module_function
 
+    # Grid 1.0 installation mode. This is explicit service configuration,
+    # not an assertion that target-host acceptance or an isolation audit passed.
+    # Keep the legacy submission API closed; only the bounded v1 payload runs.
+    def installed_service_config?(env = ENV)
+      required = {
+        "RINZLER_DEPLOYMENT" => "grid-1.0",
+        "RINZLER_EXECUTION_API" => "grid-v1",
+        "RINZLER_USER_CODE_ENABLED" => "0",
+        "JUDGE0_RUNTIME_CATALOG" => "academy",
+        "JUDGE0_ENABLED_LANGUAGE_IDS" => "1401,1501,1502,1601,1602,1603,1701,1702,1703",
+        "RINZLER_TOOLCHAIN_LAYOUT" => "vps-ubuntu24",
+        "JUDGE0_BOX_COUNT" => "1",
+        "MAX_QUEUE_SIZE" => "16",
+        "POSTGRES_HOST" => "127.0.0.1",
+        "POSTGRES_DB" => "rinzler_acceptance",
+        "POSTGRES_USER" => "rinzler_acceptance",
+        "PORT" => "2359",
+        "AUTHN_HEADER" => "X-Auth-Token"
+      }
+      required.all? { |key, value| env[key] == value } &&
+        env["AUTHN_TOKEN"].to_s.match?(/\A[0-9a-f]{64}\z/) &&
+        %w[RINZLER_API_ONLY RINZLER_HOST_QA RINZLER_HOST_QA_GROUPS RINZLER_GRID_FIXED].all? { |key| env.fetch(key, "0") == "0" }
+    end
+
     def service_config?(env = ENV)
       env["RINZLER_EXECUTION_API"] == "service-v1" &&
         GridFixedAdmission.enabled?(env) &&
